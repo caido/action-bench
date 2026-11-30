@@ -17,6 +17,7 @@ Create a `benchmarks.yml` file:
 
 ```yaml
 referenceBranch: main
+strict: true
 retention: 5
 
 maxRegressionPercent:
@@ -34,7 +35,10 @@ benchmarks:
     "hotpath_demo::sum_sql_optimized": {}
 ```
 
-`maxRegressionPercent` defines the default thresholds. A metric without a threshold is not compared. Each key under `benchmarks` is a Criterion group prefix: `sum/memory` matches reports named `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Function IDs must exactly match a function's `name` in the Hotpath report. Values under a function ID are optional per-metric overrides; omitted metrics inherit the global threshold, and `{}` inherits all global thresholds. A more-specific group prefix can override a broader group's thresholds. Unconfigured groups and functions are ignored.
+- `maxRegressionPercent` defines the default thresholds. A metric without a threshold is not compared. Each key under `benchmarks` is a Criterion group prefix: `sum/memory` matches reports named `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Function IDs must exactly match a function's `name` in the Hotpath report. Values under a function ID are optional per-metric overrides; omitted metrics inherit the global threshold, and `{}` inherits all global thresholds. A more-specific group prefix can override a broader group's thresholds. Unconfigured groups and functions are ignored.
+- `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
+- `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
+- `strict`: When `true` (default), finalization fails if a configured benchmark group is missing from the reports. Set it to `false` to allow partial runs.
 
 ## Usage
 
