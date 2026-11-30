@@ -45,15 +45,28 @@ const run = async (): Promise<RunResult> => {
 
   switch (mode.value) {
     case Mode.COLLECT: {
-      result = await collectReports(client.value, core.getInput("report", { required: true }));
+      const reportPaths = core
+        .getInput("reports", { required: true })
+        .split(/\r?\n/)
+        .map((path) => path.trim())
+        .filter(Boolean);
+
+      result = await collectReports(client.value, reportPaths);
+
       break;
     }
+
     case Mode.FINALIZE: {
       if (github.context.eventName === "pull_request" && !token) {
         return err("github-token is required when finalizing a pull request");
       }
 
-      result = await finalizeRun(client.value, github.context, token, config.value);
+      result = await finalizeRun(
+        client.value,
+        github.context,
+        token,
+        config.value,
+      );
       break;
     }
   }

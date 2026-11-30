@@ -1,10 +1,11 @@
 # Caido Action Bench
 
-A GitHub Action that collects one [Hotpath](https://github.com/caido/hotpath) report per run, compares configured functions with a baseline stored s3 bucket, and updates one pull request comment. The action does not build or run benchmarks.
+A GitHub Action that collects one or more [Hotpath](https://github.com/caido/hotpath) reports, compares configured functions with a baseline stored in an S3 bucket, and updates one pull request comment. The action does not build or run benchmarks.
 
 ## How it works
 
-- Each benchmark job runs the action in `collect` mode with one raw Hotpath JSON report and uploads it to a unique temporary object.
+- Each benchmark job runs the action in `collect` mode with one or more raw Hotpath JSON reports and uploads each report to a unique temporary object.
+- In the workflow, `reports` is a multiline string: provide one report path per line.
 - A final job waits for all benchmark jobs, checks that every configured Criterion group and function was reported, then merges the reports.
 - On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch.
 - On a successful push to that branch, the final job publishes one merged baseline.
@@ -71,17 +72,20 @@ jobs:
       # Build and run this matrix benchmark with Hotpath and Callgrind.
       # Write exactly one raw Hotpath report to $RUNNER_TEMP/report.json.
 
-      - name: Collect Hotpath report
+      - name: Collect Hotpath reports
         uses: caido/action-bench@v1
         with:
           mode: collect
           config: benchmarks.yml
-          report: ${{ runner.temp }}/report.json
+          reports: |
+            ${{ runner.temp }}/report1.json
+            ${{ runner.temp }}/report2.json
           bucket: caido-benchmarks
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
 
   compare:
     needs: benchmark
