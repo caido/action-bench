@@ -43,7 +43,7 @@ export const finalizeRun = async (
     (group) => !currentBenchmarkIds.some((id) => id === group || id.startsWith(`${group}/`)),
   );
 
-  if (missingBenchmarkGroups.length > 0) {
+  if (config.strict && missingBenchmarkGroups.length > 0) {
     return err(`Missing configured benchmark group(s): ${missingBenchmarkGroups.join(", ")}`);
   }
   const eventName = context.eventName;

@@ -1,10 +1,11 @@
 # Caido Action Bench
 
-A GitHub Action that collects one [Hotpath](https://github.com/caido/hotpath) report per run, compares configured functions with a baseline stored s3 bucket, and updates one pull request comment. The action does not build or run benchmarks.
+A GitHub Action that collects one or more [Hotpath](https://github.com/caido/hotpath) reports, compares configured functions with a baseline stored in an S3 bucket, and updates one pull request comment. The action does not build or run benchmarks.
 
 ## How it works
 
-- Each benchmark job runs the action in `collect` mode with one raw Hotpath JSON report and uploads it to a unique temporary object.
+- Each benchmark job runs the action in `collect` mode with one or more raw Hotpath JSON reports and uploads each report to a unique temporary object.
+- In the workflow, `reports` is a multiline string: provide one report path per line.
 - A final job waits for all benchmark jobs, checks that every configured Criterion group and function was reported, then merges the reports.
 - On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch.
 - On a successful push to that branch, the final job publishes one merged baseline.
@@ -17,6 +18,7 @@ Create a `benchmarks.yml` file:
 
 ```yaml
 referenceBranch: main
+strict: true
 retention: 5
 
 maxRegressionPercent:
@@ -34,7 +36,10 @@ benchmarks:
     "hotpath_demo::sum_sql_optimized": {}
 ```
 
-`maxRegressionPercent` defines the default thresholds. A metric without a threshold is not compared. Each key under `benchmarks` is a Criterion group prefix: `sum/memory` matches reports named `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Function IDs must exactly match a function's `name` in the Hotpath report. Values under a function ID are optional per-metric overrides; omitted metrics inherit the global threshold, and `{}` inherits all global thresholds. A more-specific group prefix can override a broader group's thresholds. Unconfigured groups and functions are ignored.
+- `maxRegressionPercent` defines the default thresholds. A metric without a threshold is not compared. Each key under `benchmarks` is a Criterion group prefix: `sum/memory` matches reports named `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Function IDs must exactly match a function's `name` in the Hotpath report. Values under a function ID are optional per-metric overrides; omitted metrics inherit the global threshold, and `{}` inherits all global thresholds. A more-specific group prefix can override a broader group's thresholds. Unconfigured groups and functions are ignored.
+- `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
+- `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
+- `strict`: When `true` (default), finalization fails if a configured benchmark group is missing from the reports. Set it to `false` to allow partial runs.
 
 ## Usage
 
@@ -67,12 +72,14 @@ jobs:
       # Build and run this matrix benchmark with Hotpath and Callgrind.
       # Write exactly one raw Hotpath report to $RUNNER_TEMP/report.json.
 
-      - name: Collect Hotpath report
+      - name: Collect Hotpath reports
         uses: caido/action-bench@v1
         with:
           mode: collect
           config: benchmarks.yml
-          report: ${{ runner.temp }}/report.json
+          reports: |
+            ${{ runner.temp }}/report1.json
+            ${{ runner.temp }}/report2.json
           bucket: caido-benchmarks
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

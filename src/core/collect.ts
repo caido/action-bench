@@ -5,19 +5,26 @@ import { err, ok, Result } from "neverthrow";
 
 export const collectReports = async (
   client: UseR2Client,
-  reportPath: string,
+  reportPaths: string[],
 ): Promise<Result<string, string>> => {
-  const contents = await readFile(reportPath, "utf8");
-  const result = ParserUtils.hotpathReport(contents);
+  if (reportPaths.length === 0) {
+    return err("At least one report path is required");
+  }
 
-  return result.match(
-    async (report) => {
-      const benchmark = report.meta.criterion.benchmark;
+  const messages: string[] = [];
 
-      const key = await client.uploadTemporaryReport(benchmark, JSON.stringify(report));
+  for (const reportPath of reportPaths) {
+    const contents = await readFile(reportPath, "utf8");
+    const result = ParserUtils.hotpathReport(contents);
 
-      return ok(`Collected Hotpath report for ${benchmark} at ${key}`);
-    },
-    (error) => err(error),
-  );
+    if (result.isErr()) return err(result.error);
+
+    const report = result.value;
+    const benchmark = report.meta.criterion.benchmark;
+    const key = await client.uploadTemporaryReport(benchmark, JSON.stringify(report));
+
+    messages.push(`Collected Hotpath report for ${benchmark} at ${key}`);
+  }
+
+  return ok(messages.join("\n"));
 };

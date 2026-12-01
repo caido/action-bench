@@ -54,6 +54,7 @@ const BaseThresholds = ThresholdOverrides.refine(
 );
 
 const ConfigSchema = z.object({
+  strict: z.boolean().default(true),
   referenceBranch: z.string().min(1),
   retention: z.number().int().min(1).default(5),
   maxRegressionPercent: BaseThresholds,
