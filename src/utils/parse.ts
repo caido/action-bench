@@ -58,10 +58,7 @@ const ConfigSchema = z.object({
   referenceBranch: z.string().min(1),
   retention: z.number().int().min(1).default(5),
   maxRegressionPercent: BaseThresholds,
-  benchmarks: z.record(
-    z.string().min(1),
-    z.record(z.string().min(1), ThresholdOverrides),
-  ),
+  benchmarks: z.record(z.string().min(1), z.record(z.string().min(1), ThresholdOverrides)),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -83,16 +80,11 @@ export type HotpathReport = {
   icount: Map<string, number>;
 };
 
-const parseAverage = (
-  metric: MetricName,
-  value: string,
-): Result<number, string> => {
+const parseAverage = (metric: MetricName, value: string): Result<number, string> => {
   if (metric === "icount") {
     const result = parseFloat(value);
 
-    return Number.isNaN(result)
-      ? err(`icount value is not a number: ${value}`)
-      : ok(result);
+    return Number.isNaN(result) ? err(`icount value is not a number: ${value}`) : ok(result);
   }
 
   const match = value.trim().match(/^(-?\d+(?:\.\d+)?)\s*([^\s]*)$/);
@@ -137,9 +129,7 @@ const parseAverages = (
   return ok(new Map(entries));
 };
 
-const flatReports = (
-  mergedReport: MergedReport,
-): Result<Map<string, HotpathReport>, string> => {
+const flatReports = (mergedReport: MergedReport): Result<Map<string, HotpathReport>, string> => {
   const reports = new Map<string, HotpathReport>();
 
   for (const report of mergedReport.reports) {
@@ -150,14 +140,9 @@ const flatReports = (
       return err(`Failed to parse timing for ${benchmark}: ${timing.error}`);
     }
 
-    const allocations = parseAverages(
-      "allocations",
-      report.functions_alloc.data,
-    );
+    const allocations = parseAverages("allocations", report.functions_alloc.data);
     if (allocations.isErr()) {
-      return err(
-        `Failed to parse allocations for ${benchmark}: ${allocations.error}`,
-      );
+      return err(`Failed to parse allocations for ${benchmark}: ${allocations.error}`);
     }
 
     const icount = parseAverages("icount", report.functions_icount.data);

@@ -21,10 +21,7 @@ export const collectReports = async (
 
     const report = result.value;
     const benchmark = report.meta.criterion.benchmark;
-    const key = await client.uploadTemporaryReport(
-      benchmark,
-      JSON.stringify(report),
-    );
+    const key = await client.uploadTemporaryReport(benchmark, JSON.stringify(report));
 
     messages.push(`Collected Hotpath report for ${benchmark} at ${key}`);
   }

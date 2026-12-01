@@ -61,12 +61,7 @@ const run = async (): Promise<RunResult> => {
         return err("github-token is required when finalizing a pull request");
       }
 
-      result = await finalizeRun(
-        client.value,
-        github.context,
-        token,
-        config.value,
-      );
+      result = await finalizeRun(client.value, github.context, token, config.value);
       break;
     }
   }
