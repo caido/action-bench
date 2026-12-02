@@ -1,6 +1,7 @@
 referenceBranch: main
 strict: true
 retention: 5
+commentMetrics: true
 
 maxRegressionPercent:
   timing: 20
