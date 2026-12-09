@@ -20,6 +20,7 @@ Create a `benchmarks.yml` file:
 referenceBranch: main
 strict: true
 retention: 5
+commentMetrics: true
 
 maxRegressionPercent:
   timing: 20
@@ -40,6 +41,7 @@ benchmarks:
 - `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
 - `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
 - `strict`: When `true` (default), finalization fails if a configured benchmark group is missing from the reports. Set it to `false` to allow partial runs.
+- `commentMetrics`: When `true` (default), the final PR comment includes one row per reported function with its average timing, allocation, and icount values. The metrics table is also posted when no baseline is available. Set it to `false` to disable the metrics table.
 
 ## Usage
 

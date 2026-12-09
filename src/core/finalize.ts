@@ -55,6 +55,14 @@ export const finalizeRun = async (
   const baseline = await client.latestBaseline();
 
   if (baseline === undefined) {
+    if (config.commentMetrics) {
+      const comment = await updatePullRequestComment(token, currentReports.value, {
+        includeMetrics: true,
+        summary: `No baseline exists for ${config.referenceBranch}; comparison skipped.`,
+      });
+      if (comment.isErr()) return err(comment.error);
+    }
+
     await client.deleteTemporaryObjects(temporaryKeys);
     return ok(`No baseline exists for ${config.referenceBranch}; comparison skipped`);
   }
@@ -78,7 +86,11 @@ export const finalizeRun = async (
     ...comparison.value.icount,
   ].some((change) => change.exceedsThreshold);
 
-  const comment = await updatePullRequestComment(token, comparison.value, hasRegressionDetected);
+  const comment = await updatePullRequestComment(token, currentReports.value, {
+    comparison: comparison.value,
+    hasRegression: hasRegressionDetected,
+    includeMetrics: config.commentMetrics,
+  });
   if (comment.isErr()) return err(comment.error);
 
   await client.deleteTemporaryObjects(temporaryKeys);
