@@ -9,7 +9,9 @@ const FunctionMetricSchema = z.object({
 });
 
 const FunctionMetricsSchema = z.object({
-  data: z.array(FunctionMetricSchema),
+  data: z
+    .array(FunctionMetricSchema)
+    .transform((data) => data.filter(({ name }) => !name.startsWith("hotpath::"))),
 });
 
 export const HotpathReportSchema = z.object({
