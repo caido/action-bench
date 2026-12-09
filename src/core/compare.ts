@@ -123,7 +123,7 @@ const compare = (
         Object.assign(thresholds, functions[functionId]);
       }
 
-      const displayId = `${benchmarkId} :: ${functionId}`;
+      const displayId = `${benchmarkId}`;
       result.trackedFunctionCount += 1;
 
       const baselineHasFunction =
