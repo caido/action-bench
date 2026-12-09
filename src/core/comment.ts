@@ -27,7 +27,8 @@ function table(metric: Metric, changes: Change[]): string {
 
   const rows = changes
     .map((change) => {
-      const delta = `${change.deltaPercent > 0 ? "+" : ""}${change.deltaPercent.toFixed(2)}%`;
+      const trend = change.deltaPercent > 0 ? "🔴" : change.deltaPercent < 0 ? "🟢" : "➖";
+      const delta = `${trend} ${change.deltaPercent > 0 ? "+" : ""}${change.deltaPercent.toFixed(2)}%`;
       const status = change.exceedsThreshold ? " ⚠️" : "";
       return `| \`${change.functionId}\` | ${formatValue(metric, change.before)} | ${formatValue(metric, change.after)} | ${delta}${status} |`;
     })
