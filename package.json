@@ -2,9 +2,10 @@
   "name": "@caido/action-bench",
   "version": "0.1.0",
   "private": false,
-  "description": "GitHub Action for comparing Hotpath benchmark reports",
+  "description": "GitHub Action for comparing JSON reports with a baseline",
   "scripts": {
     "build": "tsc && ncc build lib/main.js -o dist",
+    "test": "tsc && node --test \"lib/**/*.test.js\"",
     "lint:prod": "oxlint",
     "lint:dev": "oxlint --fix",
     "fmt:dev": "oxfmt",

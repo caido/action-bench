@@ -104,8 +104,8 @@ const createR2Methods = (client: S3Client, options: R2Options) => {
 
   const baselineKey = `${baselinePrefix}${sha}/merged.json`;
 
-  const uploadTemporaryReport = async (benchmark: string, contents: string) => {
-    const key = `${temporaryPrefix}${encodeURIComponent(benchmark)}.json`;
+  const uploadTemporaryReport = async (reportId: string, contents: string) => {
+    const key = `${temporaryPrefix}${encodeURIComponent(reportId)}.json`;
 
     await client.send(
       new PutObjectCommand({

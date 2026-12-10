@@ -1,161 +1,308 @@
 import { err, ok, Result } from "neverthrow";
-import { Config, HotpathReport, MetricName } from "../utils";
+import {
+  canonical,
+  type Config,
+  formatPath,
+  isIgnored,
+  isObject,
+  type Json,
+  type JsonObject,
+  lookup,
+  parseMeasure,
+  resolveRules,
+  type Rules,
+  toBase,
+} from "../utils";
+
+export type Status = "regression" | "improvement" | "unchanged";
+
+export type ChangeKind = "number" | "value" | "type" | "missing" | "added";
 
 export type Change = {
-  functionId: string;
-  before: number;
-  after: number;
-  deltaPercent: number;
-  exceedsThreshold: boolean;
+  reportId: string;
+  path: string[];
+  kind: ChangeKind;
+  before?: Json;
+  after?: Json;
+  deltaPercent?: number;
+  threshold?: number;
+  status: Status;
 };
 
 export type Comparison = {
-  timing: Change[];
-  icount: Change[];
-  allocations: Change[];
-  newFunctions: string[];
-  trackedFunctionCount: number;
+  changes: Change[];
+  trackedCount: number;
+  newReports: string[];
+  missingReports: string[];
 };
 
-function compareMetric(
-  metric: MetricName,
-  current: HotpathReport,
-  baseline: HotpathReport,
-  functionId: string,
-  threshold: number,
-): Result<Change, string> {
-  const currentValues = current[metric];
-  const baselineValues = baseline[metric];
+type Kind = "null" | "boolean" | "number" | "measure" | "string" | "array" | "object";
 
-  const before = baselineValues.get(functionId);
-  const after = currentValues.get(functionId);
-
-  if (before === undefined) {
-    return err(`Function is missing from baseline ${metric} data: ${functionId}`);
-  }
-
-  if (after === undefined) {
-    return err(`Configured function is missing from current ${metric} data: ${functionId}`);
-  }
-
-  const deltaPercent =
-    before === 0 ? (after === 0 ? 0 : Number.POSITIVE_INFINITY) : ((after - before) / before) * 100;
-
-  return ok({
-    functionId,
-    before,
-    after,
-    deltaPercent,
-    exceedsThreshold: deltaPercent > threshold,
-  });
-}
-
-const metrics: MetricName[] = ["timing", "allocations", "icount"];
-
-const normalizeGroup = (group: string): string => group.replace(/\/+$/, "");
-
-const isInGroup = (benchmarkId: string, group: string): boolean => {
-  const normalizedGroup = normalizeGroup(group);
-
-  return benchmarkId === normalizedGroup || benchmarkId.startsWith(`${normalizedGroup}/`);
+export const kindOf = (value: Json): Kind => {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "string") return parseMeasure(value) === undefined ? "string" : "measure";
+  if (typeof value === "object") return "object";
+  return typeof value as "boolean" | "number";
 };
 
+type Context = {
+  reportId: string;
+  rules: Rules;
+  result: Comparison;
+};
+
+const push = (context: Context, change: Omit<Change, "reportId">) => {
+  context.result.changes.push({ reportId: context.reportId, ...change });
+};
+
+const deltaPercentOf = (before: number, after: number): number =>
+  before === 0
+    ? after === 0
+      ? 0
+      : after > 0
+        ? Number.POSITIVE_INFINITY
+        : Number.NEGATIVE_INFINITY
+    : ((after - before) / Math.abs(before)) * 100;
+
+const compareNumbers = (
+  context: Context,
+  path: string[],
+  before: Json,
+  after: Json,
+  beforeValue: number,
+  afterValue: number,
+) => {
+  context.result.trackedCount += 1;
+
+  const deltaPercent = deltaPercentOf(beforeValue, afterValue);
+  if (deltaPercent === 0) return;
+
+  const threshold = lookup(context.rules.thresholds, path) ?? 0;
+  const status: Status =
+    deltaPercent > threshold ? "regression" : deltaPercent < 0 ? "improvement" : "unchanged";
+
+  push(context, { path, kind: "number", before, after, deltaPercent, threshold, status });
+};
+
+const elementKey = (
+  element: Json,
+  key: string,
+  path: string[],
+  side: string,
+): Result<string, string> => {
+  const value = isObject(element) ? element[key] : undefined;
+
+  if (typeof value !== "string" && typeof value !== "number") {
+    return err(`Array element in ${side} at "${formatPath(path)}" has no "${key}" key`);
+  }
+
+  return ok(String(value));
+};
+
+const indexBy = (
+  elements: Json[],
+  key: string,
+  path: string[],
+  side: string,
+): Result<Map<string, Json>, string> => {
+  const indexed = new Map<string, Json>();
+
+  for (const element of elements) {
+    const id = elementKey(element, key, path, side);
+    if (id.isErr()) return err(id.error);
+
+    if (indexed.has(id.value)) {
+      return err(
+        `Duplicate "${key}" value "${id.value}" in ${side} array at "${formatPath(path)}"`,
+      );
+    }
+
+    indexed.set(id.value, element);
+  }
+
+  return ok(indexed);
+};
+
+const compareEntries = (
+  context: Context,
+  path: string[],
+  before: Map<string, Json>,
+  after: Map<string, Json>,
+): Result<void, string> => {
+  for (const [key, beforeValue] of before) {
+    const childPath = [...path, key];
+    const afterValue = after.get(key);
+
+    if (isIgnored(context.rules, childPath)) continue;
+
+    if (afterValue === undefined) {
+      context.result.trackedCount += 1;
+      push(context, {
+        path: childPath,
+        kind: "missing",
+        before: beforeValue,
+        status: "regression",
+      });
+      continue;
+    }
+
+    const result = compareValue(context, childPath, beforeValue, afterValue);
+    if (result.isErr()) return result;
+  }
+
+  for (const [key, afterValue] of after) {
+    const childPath = [...path, key];
+
+    if (before.has(key) || isIgnored(context.rules, childPath)) continue;
+
+    push(context, { path: childPath, kind: "added", after: afterValue, status: "improvement" });
+  }
+
+  return ok(undefined);
+};
+
+const compareSets = (context: Context, path: string[], before: Json[], after: Json[]) => {
+  const beforeKeys = new Map(before.map((value) => [canonical(value), value]));
+  const afterKeys = new Map(after.map((value) => [canonical(value), value]));
+
+  for (const [key, value] of beforeKeys) {
+    context.result.trackedCount += 1;
+
+    if (!afterKeys.has(key)) {
+      push(context, { path, kind: "missing", before: value, status: "regression" });
+    }
+  }
+
+  for (const [key, value] of afterKeys) {
+    if (!beforeKeys.has(key)) {
+      push(context, { path, kind: "added", after: value, status: "improvement" });
+    }
+  }
+};
+
+const compareArrays = (
+  context: Context,
+  path: string[],
+  before: Json[],
+  after: Json[],
+): Result<void, string> => {
+  const key = lookup(context.rules.arrayKeys, path);
+
+  if (key === undefined) {
+    compareSets(context, path, before, after);
+    return ok(undefined);
+  }
+
+  const beforeIndex = indexBy(before, key, path, "baseline");
+  if (beforeIndex.isErr()) return err(beforeIndex.error);
+
+  const afterIndex = indexBy(after, key, path, "current report");
+  if (afterIndex.isErr()) return err(afterIndex.error);
+
+  return compareEntries(context, path, beforeIndex.value, afterIndex.value);
+};
+
+const compareValue = (
+  context: Context,
+  path: string[],
+  before: Json,
+  after: Json,
+): Result<void, string> => {
+  if (isIgnored(context.rules, path)) return ok(undefined);
+
+  const beforeKind = kindOf(before);
+  const afterKind = kindOf(after);
+
+  if (beforeKind !== afterKind) {
+    context.result.trackedCount += 1;
+    push(context, { path, kind: "type", before, after, status: "regression" });
+    return ok(undefined);
+  }
+
+  switch (beforeKind) {
+    case "number": {
+      compareNumbers(context, path, before, after, before as number, after as number);
+      return ok(undefined);
+    }
+
+    case "measure": {
+      const beforeBase = toBase(parseMeasure(before as string)!);
+      const afterBase = toBase(parseMeasure(after as string)!);
+
+      if (beforeBase.family !== afterBase.family) {
+        context.result.trackedCount += 1;
+        push(context, { path, kind: "type", before, after, status: "regression" });
+        return ok(undefined);
+      }
+
+      compareNumbers(context, path, before, after, beforeBase.value, afterBase.value);
+      return ok(undefined);
+    }
+
+    case "array": {
+      return compareArrays(context, path, before as Json[], after as Json[]);
+    }
+
+    case "object": {
+      return compareEntries(
+        context,
+        path,
+        new Map(Object.entries(before as JsonObject)),
+        new Map(Object.entries(after as JsonObject)),
+      );
+    }
+
+    default: {
+      context.result.trackedCount += 1;
+
+      if (before !== after) {
+        push(context, { path, kind: "value", before, after, status: "regression" });
+      }
+
+      return ok(undefined);
+    }
+  }
+};
+
+/** Compares every report of the baseline, which is the source of truth, with the current reports. */
 const compare = (
   config: Config,
-  currentReports: Map<string, HotpathReport>,
-  baselineReports: Map<string, HotpathReport>,
+  currentReports: Record<string, Json>,
+  baselineReports: Record<string, Json>,
 ): Result<Comparison, string> => {
-  const result: Comparison = {
-    timing: [],
-    icount: [],
-    allocations: [],
-    newFunctions: [],
-    trackedFunctionCount: 0,
-  };
+  const result: Comparison = { changes: [], trackedCount: 0, newReports: [], missingReports: [] };
 
-  const currentEntries = [...currentReports.entries()];
+  for (const [reportId, baseline] of Object.entries(baselineReports)) {
+    const context: Context = { reportId, rules: resolveRules(config, reportId), result };
 
-  for (const [group, functions] of Object.entries(config.benchmarks)) {
-    const reportsInGroup = currentEntries.filter(([benchmarkId]) => isInGroup(benchmarkId, group));
-
-    if (reportsInGroup.length === 0) {
-      return err(`Configured benchmark group is missing from current report: ${group}`);
-    }
-
-    for (const functionId of Object.keys(functions)) {
-      const found = reportsInGroup.some(([, report]) =>
-        metrics.some((metric) => report[metric].has(functionId)),
-      );
-
-      if (!found) {
-        return err(
-          `Configured function is missing from current report in group ${group}: ${functionId}`,
-        );
+    if (!Object.prototype.hasOwnProperty.call(currentReports, reportId)) {
+      if (config.strict) {
+        result.trackedCount += 1;
+        push(context, { path: [], kind: "missing", before: baseline, status: "regression" });
+      } else {
+        result.missingReports.push(reportId);
       }
+      continue;
     }
+
+    const compared = compareValue(context, [], baseline, currentReports[reportId]);
+    if (compared.isErr()) return err(`${reportId}: ${compared.error}`);
   }
 
-  for (const [benchmarkId, current] of currentEntries) {
-    const applicableGroups = Object.entries(config.benchmarks)
-      .filter(([group]) => isInGroup(benchmarkId, group))
-      .sort(([left], [right]) => normalizeGroup(left).length - normalizeGroup(right).length);
-
-    if (applicableGroups.length === 0) continue;
-
-    const functionIds = new Set(
-      applicableGroups.flatMap(([, functions]) => Object.keys(functions)),
-    );
-
-    const baseline = baselineReports.get(benchmarkId);
-
-    for (const functionId of functionIds) {
-      const currentHasFunction = metrics.some((metric) => current[metric].has(functionId));
-
-      if (!currentHasFunction) continue;
-
-      const applicableRules = applicableGroups.filter(([, functions]) =>
-        Object.prototype.hasOwnProperty.call(functions, functionId),
-      );
-
-      const thresholds = { ...config.maxRegressionPercent };
-
-      for (const [, functions] of applicableRules) {
-        Object.assign(thresholds, functions[functionId]);
-      }
-
-      const displayId = `${benchmarkId}`;
-      result.trackedFunctionCount += 1;
-
-      const baselineHasFunction =
-        baseline !== undefined && metrics.some((metric) => baseline[metric].has(functionId));
-
-      if (!baselineHasFunction) {
-        result.newFunctions.push(displayId);
-        continue;
-      }
-
-      for (const metric of metrics) {
-        const threshold = thresholds[metric];
-
-        if (threshold === undefined) continue;
-
-        const comparison = compareMetric(metric, current, baseline, functionId, threshold);
-
-        if (comparison.isErr()) {
-          return err(`${benchmarkId}: ${comparison.error}`);
-        }
-
-        result[metric].push({
-          ...comparison.value,
-          functionId: displayId,
-        });
-      }
+  for (const reportId of Object.keys(currentReports)) {
+    if (!Object.prototype.hasOwnProperty.call(baselineReports, reportId)) {
+      result.newReports.push(reportId);
     }
   }
 
   return ok(result);
 };
 
+export const hasRegression = (comparison: Comparison): boolean =>
+  comparison.changes.some((change) => change.status === "regression");
+
 export const CompareUtils = {
   compare,
+  hasRegression,
 };

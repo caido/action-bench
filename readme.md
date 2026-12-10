@@ -1,16 +1,32 @@
 # Caido Action Bench
 
-A GitHub Action that collects one or more [Hotpath](https://github.com/caido/hotpath) reports, compares configured functions with a baseline stored in an S3 bucket, and updates one pull request comment. The action does not build or run benchmarks.
+A GitHub Action that collects one or more JSON reports, compares them field by field with a baseline stored in an S3 bucket, and updates one pull request comment. The action does not build or run benchmarks: any tool that writes JSON works.
 
 ## How it works
 
-- Each benchmark job runs the action in `collect` mode with one or more raw Hotpath JSON reports and uploads each report to a unique temporary object.
+- Each job runs the action in `collect` mode with one or more JSON reports and uploads each report to a unique temporary object.
 - In the workflow, `reports` is a multiline string: provide one report path per line.
-- A final job waits for all benchmark jobs, checks that every configured Criterion group and function was reported, then merges the reports.
-- On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch.
+- A final job waits for all jobs, checks that every report prefix listed under `reports` in the config was collected, then merges the reports.
+- On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch. Without a baseline, nothing is compared: the comment only lists the collected values.
 - On a successful push to that branch, the final job publishes one merged baseline.
 - Temporary reports are deleted after successful finalization.
 - Baselines are stored at `action-bench/<owner>/<repo>/<branch>/<commit-sha>/merged.json`.
+
+## Comparison rules
+
+The baseline is the source of truth: every field it contains is looked up in the current report.
+
+| Type                  | Rule                                                                                                                                                                                                                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Number                | Higher than the threshold is a regression, lower is an improvement, equal (or higher within the threshold) is fine.                                                                                                                                                                                                     |
+| Measure               | A string made of a number and a unit (`"1.2 ms"`, `"1444 b"`, `"3 KiB"`) is compared like a number. Time (`ns`, `µs`, `us`, `ms`, `s`) and byte (`B`, `KB`, `KiB`, `MB`, `MiB`, `GB`, `GiB`, any case) units are converted, so `"1.2 ms"` → `"900 µs"` is an improvement. Other units are compared only when identical. |
+| String, boolean, null | Any difference is a regression.                                                                                                                                                                                                                                                                                         |
+| Type change           | Always a regression (including `"3 ms"` → `"3 B"`).                                                                                                                                                                                                                                                                     |
+| Object                | A key missing from the current report is a regression; a new key is an improvement; common keys are compared recursively.                                                                                                                                                                                               |
+| Array                 | With an `arrayKeys` entry, elements are matched by that key and compared recursively: a missing element is a regression, a new one an improvement. Without one, the array is compared as a set of values.                                                                                                               |
+| Report                | A baseline report missing from the run is a regression when `strict` is `true`; a new report is listed without a comparison.                                                                                                                                                                                            |
+
+Any regression fails the action.
 
 ## Configuration
 
@@ -21,31 +37,42 @@ referenceBranch: main
 strict: true
 retention: 5
 commentMetrics: true
+reportId: meta.criterion.benchmark
 
-maxRegressionPercent:
-  timing: 20
-  allocations: 10
+defaults:
+  thresholds:
+    "**": 0
+    "functions_timing.data.*.avg": 20
+    "functions_alloc.data.*.avg": 10
+  arrayKeys:
+    functions_timing.data: name
+    functions_alloc.data: name
+  ignore:
+    - "functions_*.data.hotpath::*"
 
-benchmarks:
+reports:
   sum/memory:
-    "hotpath_demo::sum_with_allocations":
-      timing: 50
-    "hotpath_demo::sum_optimized": {}
-
-  sum/sqlite:
-    "hotpath_demo::sum_sql_low": {}
-    "hotpath_demo::sum_sql_optimized": {}
+    thresholds:
+      "functions_timing.data.hotpath_demo::sum_with_allocations.avg": 50
+  sum/sqlite: {}
 ```
 
-- `maxRegressionPercent` defines the default thresholds. A metric without a threshold is not compared. Each key under `benchmarks` is a Criterion group prefix: `sum/memory` matches reports named `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Function IDs must exactly match a function's `name` in the Hotpath report. Values under a function ID are optional per-metric overrides; omitted metrics inherit the global threshold, and `{}` inherits all global thresholds. A more-specific group prefix can override a broader group's thresholds. Unconfigured groups and functions are ignored.
+- Paths use `.` between segments. `*` matches one segment, `**` any number of segments, and `*` inside a segment matches any characters (`hotpath::*`). An array element matched through `arrayKeys` is named by its key value (`functions_timing.data.<name>.avg`).
+- `defaults.thresholds`: maximum increase, in percent, allowed for numbers and measures. The last matching pattern wins; a number with no matching pattern uses `0`.
+- `defaults.arrayKeys`: for each array path, the key used to match elements between the baseline and the current report. Elements without that key, or with a duplicate value, fail the comparison.
+- `defaults.ignore`: paths that are never compared.
+- `reports`: each key is a report-id prefix: `sum/memory` matches reports `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Its `thresholds`, `arrayKeys` and `ignore` are applied after `defaults`, from the broadest prefix to the most specific.
+- `reportId`: path of the report id inside each JSON report. When omitted, the file name without its extension is used. Report ids must be unique within a run.
 - `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
 - `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
-- `strict`: When `true` (default), finalization fails if a configured benchmark group is missing from the reports. Set it to `false` to allow partial runs.
-- `commentMetrics`: When `true` (default), the final PR comment includes one row per reported function with its average timing, allocation, and icount values. The metrics table is also posted when no baseline is available. Set it to `false` to disable the metrics table.
+- `strict`: When `true` (default), finalization fails if a prefix listed under `reports` was not collected, and a baseline report missing from the run is a regression. Set it to `false` to allow partial runs.
+- `commentMetrics`: When `true` (default), the PR comment lists every number and measure of the collected reports. It is also posted when no baseline is available. Set it to `false` to disable it.
+
+Baselines published by the previous Hotpath-only version cannot be compared: the comparison is skipped until the next push to `referenceBranch` publishes a new baseline.
 
 ## Usage
 
-The benchmark job can be a matrix. Each matrix run writes one raw Hotpath report and collects that report:
+The benchmark job can be a matrix. Each matrix run writes its JSON reports and collects them:
 
 ```yaml
 permissions:
@@ -71,10 +98,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Build and run this matrix benchmark with Hotpath and Callgrind.
-      # Write exactly one raw Hotpath report to $RUNNER_TEMP/report.json.
+      # Build and run this matrix benchmark.
+      # Write its JSON reports to $RUNNER_TEMP.
 
-      - name: Collect Hotpath reports
+      - name: Collect JSON reports
         uses: caido/action-bench@v1
         with:
           mode: collect
