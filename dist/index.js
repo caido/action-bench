@@ -86,7 +86,7 @@ const formatValue = (value) => {
         return "—";
     if (typeof value === "number")
         return formatNumber(value);
-    if (typeof value === "string" && (0, utils_1.parseMeasure)(value) !== undefined)
+    if (typeof value === "string" && (0, utils_1.asMeasure)(value) !== undefined)
         return value;
     const serialized = typeof value === "string" ? JSON.stringify(value) : (0, utils_1.canonical)(value);
     const truncated = serialized.length > MAX_VALUE_LENGTH
@@ -151,10 +151,8 @@ const differences = (comparison) => {
 const numericLeaves = (value, path, rules) => {
     if ((0, utils_1.isIgnored)(rules, path))
         return [];
-    if (typeof value === "number")
+    if ((0, utils_1.asMeasure)(value) !== undefined)
         return [[path, value]];
-    if (typeof value === "string")
-        return (0, utils_1.parseMeasure)(value) === undefined ? [] : [[path, value]];
     if (Array.isArray(value)) {
         const key = (0, utils_1.lookup)(rules.arrayKeys, path);
         return value.flatMap((element, index) => {
@@ -258,8 +256,8 @@ const kindOf = (value) => {
         return "null";
     if (Array.isArray(value))
         return "array";
-    if (typeof value === "string")
-        return (0, utils_1.parseMeasure)(value) === undefined ? "string" : "measure";
+    if ((0, utils_1.asMeasure)(value) !== undefined)
+        return "measure";
     if (typeof value === "object")
         return "object";
     return typeof value;
@@ -372,13 +370,9 @@ const compareValue = (context, path, before, after) => {
         return (0, neverthrow_1.ok)(undefined);
     }
     switch (beforeKind) {
-        case "number": {
-            compareNumbers(context, path, before, after, before, after);
-            return (0, neverthrow_1.ok)(undefined);
-        }
         case "measure": {
-            const beforeBase = (0, utils_1.toBase)((0, utils_1.parseMeasure)(before));
-            const afterBase = (0, utils_1.toBase)((0, utils_1.parseMeasure)(after));
+            const beforeBase = (0, utils_1.toBase)((0, utils_1.asMeasure)(before));
+            const afterBase = (0, utils_1.toBase)((0, utils_1.asMeasure)(after));
             if (beforeBase.family !== afterBase.family) {
                 context.result.trackedCount += 1;
                 push(context, { path, kind: "type", before, after, status: "regression" });
@@ -916,7 +910,7 @@ exports.canonical = canonical;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.toBase = exports.parseMeasure = void 0;
+exports.toBase = exports.asMeasure = exports.parseMeasure = void 0;
 const TIME_FACTORS = { ns: 1e-6, µs: 1e-3, us: 1e-3, ms: 1, s: 1000 };
 const BYTE_FACTORS = {
     b: 1,
@@ -927,17 +921,31 @@ const BYTE_FACTORS = {
     gb: 1_000_000_000,
     gib: 1_073_741_824,
 };
-const MEASURE_PATTERN = /^(-?\d+(?:\.\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)$/;
-/** Parses strings such as "1.2 ms", "1444 b" or "3 KiB"; returns undefined for anything else. */
+const MEASURE_PATTERN = /^([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)?$/;
+/**
+ * Parses strings such as "1.2 ms", "1444 b", "3 KiB" or a plain number such as "118536380.80"
+ * (whose unit is empty); returns undefined for anything else.
+ */
 const parseMeasure = (input) => {
     const match = input.trim().match(MEASURE_PATTERN);
     if (!match)
         return undefined;
-    return { value: Number(match[1]), unit: match[2].replace("μ", "µ") };
+    return { value: Number(match[1]), unit: (match[2] ?? "").replace("μ", "µ") };
 };
 exports.parseMeasure = parseMeasure;
+/** Reads a JSON number or a numeric string as a measure; returns undefined for anything else. */
+const asMeasure = (value) => {
+    if (typeof value === "number")
+        return { value, unit: "" };
+    if (typeof value === "string")
+        return (0, exports.parseMeasure)(value);
+    return undefined;
+};
+exports.asMeasure = asMeasure;
 /** Converts a measure to the base unit of its family (ms for time, B for bytes). Unknown units stay as-is. */
 const toBase = (measure) => {
+    if (measure.unit === "")
+        return { family: "number", value: measure.value };
     const timeFactor = TIME_FACTORS[measure.unit];
     if (timeFactor !== undefined)
         return { family: "time", value: measure.value * timeFactor };
