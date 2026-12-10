@@ -81,6 +81,37 @@ describe("measures", () => {
   });
 });
 
+describe("numeric strings", () => {
+  it("are compared as numbers", () => {
+    assert.deepEqual(summary(run({ i: "118536380.80" }, { i: "118536381.80" })), [
+      "i:number:regression",
+    ]);
+    assert.deepEqual(summary(run({ i: "100" }, { i: "90.5" })), ["i:number:improvement"]);
+    assert.deepEqual(summary(run({ i: "1e3" }, { i: "1000" })), []);
+  });
+
+  it("respect thresholds", () => {
+    const yaml = "defaults:\n  thresholds:\n    i: 5\n";
+    assert.deepEqual(summary(run({ i: "100" }, { i: "104" }, yaml)), ["i:number:unchanged"]);
+  });
+
+  it("are interchangeable with JSON numbers", () => {
+    assert.deepEqual(summary(run({ i: 10 }, { i: "10" })), []);
+    assert.deepEqual(summary(run({ i: "10" }, { i: 12 })), ["i:number:regression"]);
+  });
+
+  it("are a different type than a measure with a unit", () => {
+    assert.deepEqual(summary(run({ i: "3" }, { i: "3 ms" })), ["i:type:regression"]);
+  });
+
+  it("do not include versions or dates", () => {
+    assert.deepEqual(summary(run({ v: "1.2.3" }, { v: "1.2.4" })), ["v:value:regression"]);
+    assert.deepEqual(summary(run({ d: "2026-01-01" }, { d: "2026-01-02" })), [
+      "d:value:regression",
+    ]);
+  });
+});
+
 describe("scalars", () => {
   it("different string is a regression", () => {
     assert.deepEqual(summary(run({ s: "a" }, { s: "b" })), ["s:value:regression"]);
@@ -91,7 +122,7 @@ describe("scalars", () => {
   });
 
   it("type change is a regression", () => {
-    assert.deepEqual(summary(run({ a: 1 }, { a: "1" })), ["a:type:regression"]);
+    assert.deepEqual(summary(run({ a: 1 }, { a: true })), ["a:type:regression"]);
   });
 });
 

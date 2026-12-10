@@ -14,18 +14,30 @@ const BYTE_FACTORS: Record<string, number> = {
   gib: 1_073_741_824,
 };
 
-const MEASURE_PATTERN = /^(-?\d+(?:\.\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)$/;
+const MEASURE_PATTERN = /^([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)?$/;
 
-/** Parses strings such as "1.2 ms", "1444 b" or "3 KiB"; returns undefined for anything else. */
+/**
+ * Parses strings such as "1.2 ms", "1444 b", "3 KiB" or a plain number such as "118536380.80"
+ * (whose unit is empty); returns undefined for anything else.
+ */
 export const parseMeasure = (input: string): Measure | undefined => {
   const match = input.trim().match(MEASURE_PATTERN);
   if (!match) return undefined;
 
-  return { value: Number(match[1]), unit: match[2].replace("μ", "µ") };
+  return { value: Number(match[1]), unit: (match[2] ?? "").replace("μ", "µ") };
+};
+
+/** Reads a JSON number or a numeric string as a measure; returns undefined for anything else. */
+export const asMeasure = (value: unknown): Measure | undefined => {
+  if (typeof value === "number") return { value, unit: "" };
+  if (typeof value === "string") return parseMeasure(value);
+  return undefined;
 };
 
 /** Converts a measure to the base unit of its family (ms for time, B for bytes). Unknown units stay as-is. */
 export const toBase = (measure: Measure): BaseMeasure => {
+  if (measure.unit === "") return { family: "number", value: measure.value };
+
   const timeFactor = TIME_FACTORS[measure.unit];
   if (timeFactor !== undefined) return { family: "time", value: measure.value * timeFactor };
 

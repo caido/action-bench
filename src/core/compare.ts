@@ -1,5 +1,6 @@
 import { err, ok, Result } from "neverthrow";
 import {
+  asMeasure,
   canonical,
   type Config,
   formatPath,
@@ -8,7 +9,6 @@ import {
   type Json,
   type JsonObject,
   lookup,
-  parseMeasure,
   resolveRules,
   type Rules,
   toBase,
@@ -36,14 +36,15 @@ export type Comparison = {
   missingReports: string[];
 };
 
-type Kind = "null" | "boolean" | "number" | "measure" | "string" | "array" | "object";
+/** Numbers and numeric strings (with or without a unit) share the "measure" kind. */
+type Kind = "null" | "boolean" | "measure" | "string" | "array" | "object";
 
 export const kindOf = (value: Json): Kind => {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
-  if (typeof value === "string") return parseMeasure(value) === undefined ? "string" : "measure";
+  if (asMeasure(value) !== undefined) return "measure";
   if (typeof value === "object") return "object";
-  return typeof value as "boolean" | "number";
+  return typeof value as "boolean" | "string";
 };
 
 type Context = {
@@ -221,14 +222,9 @@ const compareValue = (
   }
 
   switch (beforeKind) {
-    case "number": {
-      compareNumbers(context, path, before, after, before as number, after as number);
-      return ok(undefined);
-    }
-
     case "measure": {
-      const beforeBase = toBase(parseMeasure(before as string)!);
-      const afterBase = toBase(parseMeasure(after as string)!);
+      const beforeBase = toBase(asMeasure(before)!);
+      const afterBase = toBase(asMeasure(after)!);
 
       if (beforeBase.family !== afterBase.family) {
         context.result.trackedCount += 1;

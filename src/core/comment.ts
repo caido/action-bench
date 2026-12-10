@@ -1,6 +1,7 @@
 import * as github from "@actions/github";
 import { err, ok, Result } from "neverthrow";
 import {
+  asMeasure,
   canonical,
   type Config,
   formatPath,
@@ -8,7 +9,6 @@ import {
   isObject,
   type Json,
   lookup,
-  parseMeasure,
   resolveRules,
   type Rules,
 } from "../utils";
@@ -28,7 +28,7 @@ const formatNumber = (value: number): string =>
 export const formatValue = (value: Json | undefined): string => {
   if (value === undefined) return "—";
   if (typeof value === "number") return formatNumber(value);
-  if (typeof value === "string" && parseMeasure(value) !== undefined) return value;
+  if (typeof value === "string" && asMeasure(value) !== undefined) return value;
 
   const serialized = typeof value === "string" ? JSON.stringify(value) : canonical(value);
   const truncated =
@@ -110,8 +110,7 @@ const differences = (comparison: Comparison): string[] => {
 const numericLeaves = (value: Json, path: string[], rules: Rules): [string[], Json][] => {
   if (isIgnored(rules, path)) return [];
 
-  if (typeof value === "number") return [[path, value]];
-  if (typeof value === "string") return parseMeasure(value) === undefined ? [] : [[path, value]];
+  if (asMeasure(value) !== undefined) return [[path, value]];
 
   if (Array.isArray(value)) {
     const key = lookup(rules.arrayKeys, path);
