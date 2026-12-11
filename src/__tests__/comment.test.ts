@@ -46,7 +46,7 @@ it("renders the comparison comment", () => {
   assert.equal(
     body,
     [
-      "<!-- action-bench-report:proxy-bench -->",
+      "<!-- action-drift-guard:proxy-bench -->",
       "## ❌ proxy-bench",
       "Some fields regressed.",
       "### Collected values",
@@ -80,7 +80,7 @@ it("renders the no-baseline comment", () => {
   assert.equal(
     body,
     [
-      "<!-- action-bench-report:proxy-bench -->",
+      "<!-- action-drift-guard:proxy-bench -->",
       "## ✅ proxy-bench",
       "No baseline; comparison skipped.",
     ].join("\n"),

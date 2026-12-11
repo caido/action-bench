@@ -15,7 +15,7 @@ import {
 } from "../utils";
 import { type Change, type Comparison, hasRegression } from "./compare";
 
-const markerOf = (config: Config): string => `<!-- action-bench-report:${config.name} -->`;
+const markerOf = (config: Config): string => `<!-- action-drift-guard:${config.name} -->`;
 
 const MAX_ROWS = 300;
 

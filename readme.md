@@ -1,4 +1,4 @@
-# Caido Action Bench
+# Caido Action Drift Guard
 
 A GitHub Action that collects one or more JSON reports, compares them field by field with a baseline stored in an S3 bucket, and updates one pull request comment. The action does not build or run benchmarks: any tool that writes JSON works.
 
@@ -10,7 +10,7 @@ A GitHub Action that collects one or more JSON reports, compares them field by f
 - On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch. Without a baseline, nothing is compared: the comment only lists the collected values.
 - On a successful push to that branch, the final job publishes one merged baseline.
 - Temporary reports are deleted after successful finalization.
-- Baselines are stored at `action-bench/<owner>/<repo>/<name>/<branch>/<commit-sha>/merged.json`, where `name` comes from the config.
+- Baselines are stored at `action-drift-guard/<owner>/<repo>/<name>/<branch>/<commit-sha>/merged.json`, where `name` comes from the config.
 
 ## Comparison rules
 
@@ -30,7 +30,7 @@ Any regression fails the action.
 
 ## Configuration
 
-Create a `benchmarks.yml` file:
+Create a `drift-guard.yml` file:
 
 ```yaml
 name: proxy-bench
@@ -107,10 +107,10 @@ jobs:
       # Write its JSON reports to $RUNNER_TEMP.
 
       - name: Collect JSON reports
-        uses: caido/action-bench@v1
+        uses: caido/action-drift-guard@v1
         with:
           mode: collect
-          config: benchmarks.yml
+          config: drift-guard.yml
           reports: |
             ${{ runner.temp }}/report1.json
             ${{ runner.temp }}/report2.json
@@ -127,10 +127,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Compare or publish baseline
-        uses: caido/action-bench@v1
+        uses: caido/action-drift-guard@v1
         with:
           mode: finalize
-          config: benchmarks.yml
+          config: drift-guard.yml
           bucket: caido-benchmarks
           github-token: ${{ secrets.GITHUB_TOKEN }}
         env:

@@ -1,5 +1,5 @@
 {
-  "name": "@caido/action-bench",
+  "name": "@caido/action-drift-guard",
   "version": "0.1.0",
   "private": false,
   "description": "GitHub Action for comparing JSON reports with a baseline",

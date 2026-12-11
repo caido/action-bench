@@ -9,13 +9,13 @@ const CollectedReportSchema = z.object({
 });
 
 const MergedReportSchema = z.object({
-  type: z.literal("action_bench_merged"),
+  type: z.literal("action_drift_guard_merged"),
   schema_version: z.literal(2),
   reports: z.record(z.string(), z.json()),
 });
 
 export type MergedReport = {
-  type: "action_bench_merged";
+  type: "action_drift_guard_merged";
   schema_version: 2;
   reports: Record<string, Json>;
 };
@@ -37,7 +37,7 @@ const reports = (collected: CollectedReport[]): Result<MergedReport, string> => 
   }
 
   return ok({
-    type: "action_bench_merged",
+    type: "action_drift_guard_merged",
     schema_version: 2,
     reports: merged,
   });

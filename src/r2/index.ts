@@ -99,9 +99,9 @@ export const useR2Client = async (options: R2Options): Promise<Result<UseR2Clien
 const createR2Methods = (client: S3Client, options: R2Options) => {
   const { bucket, owner, repo, runId, attempt, name, branch, sha } = options;
 
-  const temporaryPrefix = `action-bench/tmp/${owner}/${repo}/${name}/${runId}/${attempt}/`;
+  const temporaryPrefix = `action-drift-guard/tmp/${owner}/${repo}/${name}/${runId}/${attempt}/`;
 
-  const baselinePrefix = `action-bench/${owner}/${repo}/${name}/${encodeURIComponent(branch)}/`;
+  const baselinePrefix = `action-drift-guard/${owner}/${repo}/${name}/${encodeURIComponent(branch)}/`;
 
   const baselineKey = `${baselinePrefix}${sha}/merged.json`;
 
