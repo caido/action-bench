@@ -6,6 +6,7 @@ import { ParserUtils } from "../utils";
 
 const config = ParserUtils.config(
   [
+    "name: proxy-bench",
     "referenceBranch: main",
     "defaults:",
     "  arrayKeys:",
@@ -45,8 +46,8 @@ it("renders the comparison comment", () => {
   assert.equal(
     body,
     [
-      "<!-- action-bench-report -->",
-      "## ❌ action-bench",
+      "<!-- action-bench-report:proxy-bench -->",
+      "## ❌ proxy-bench",
       "Some fields regressed.",
       "### Collected values",
       "| Field | Value |",
@@ -78,8 +79,10 @@ it("renders the no-baseline comment", () => {
   });
   assert.equal(
     body,
-    ["<!-- action-bench-report -->", "## ✅ action-bench", "No baseline; comparison skipped."].join(
-      "\n",
-    ),
+    [
+      "<!-- action-bench-report:proxy-bench -->",
+      "## ✅ proxy-bench",
+      "No baseline; comparison skipped.",
+    ].join("\n"),
   );
 });
