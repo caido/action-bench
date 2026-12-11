@@ -3,6 +3,7 @@ import type { Config, RuleSet } from "./parse";
 export type Rules = {
   thresholds: [string[], number][];
   arrayKeys: [string[], string][];
+  include: string[][];
   ignore: string[][];
 };
 
@@ -19,7 +20,7 @@ const matchSegment = (pattern: string, segment: string): boolean => {
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
 
-  return new RegExp(`^${source}$`).test(segment);
+  return new RegExp(`^${source}$`, "s").test(segment);
 };
 
 /**
@@ -42,6 +43,19 @@ export const matchPath = (pattern: string[], segments: string[]): boolean => {
   if (!matchSegment(head, segments[0])) return false;
 
   return matchPath(rest, segments.slice(1));
+};
+
+/** Tells whether the path can still be extended into a path that matches the pattern. */
+const matchPrefix = (pattern: string[], segments: string[]): boolean => {
+  if (segments.length === 0) return true;
+  if (pattern.length === 0) return false;
+
+  const [head, ...rest] = pattern;
+
+  if (head === "**") return true;
+  if (!matchSegment(head, segments[0])) return false;
+
+  return matchPrefix(rest, segments.slice(1));
 };
 
 export const normalizeGroup = (group: string): string => group.replace(/\/+$/, "");
@@ -75,12 +89,13 @@ export const resolveRules = (config: Config, reportId: string): Rules => {
         key,
       ]),
     ),
+    include: ruleSets.flatMap((ruleSet) => ruleSet.include.map(splitPath)),
     ignore: ruleSets.flatMap((ruleSet) => ruleSet.ignore.map(splitPath)),
   };
 };
 
 /** Returns the value of the last pattern that matches the path. */
-export const lookup = <T>(entries: [string[], T][], segments: string[]): T | undefined => {
+export const lookup = <T>(entries: [string[], T][], segments: string[]) => {
   let found: T | undefined;
 
   for (const [pattern, value] of entries) {
@@ -90,5 +105,15 @@ export const lookup = <T>(entries: [string[], T][], segments: string[]): T | und
   return found;
 };
 
-export const isIgnored = (rules: Rules, segments: string[]): boolean =>
+const isIgnored = (rules: Rules, segments: string[]) =>
   rules.ignore.some((pattern) => matchPath(pattern, segments));
+
+/** A value is tracked when it is not ignored and, if `include` is set, matches one of its patterns. */
+export const isTracked = (rules: Rules, segments: string[]) =>
+  !isIgnored(rules, segments) &&
+  (rules.include.length === 0 || rules.include.some((pattern) => matchPath(pattern, segments)));
+
+/** A path is reachable when it is not ignored and may still lead to a path matched by `include`. */
+export const isReachable = (rules: Rules, segments: string[]) =>
+  !isIgnored(rules, segments) &&
+  (rules.include.length === 0 || rules.include.some((pattern) => matchPrefix(pattern, segments)));

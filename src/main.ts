@@ -51,7 +51,7 @@ const run = async (): Promise<RunResult> => {
         .map((path) => path.trim())
         .filter(Boolean);
 
-      result = await collectReports(client.value, config.value, reportPaths);
+      result = await collectReports(client.value, reportPaths);
 
       break;
     }

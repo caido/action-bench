@@ -4,10 +4,12 @@ import {
   canonical,
   type Config,
   formatPath,
-  isIgnored,
+  isReachable,
+  isTracked,
   isObject,
   type Json,
   type JsonObject,
+  kindOf,
   lookup,
   resolveRules,
   type Rules,
@@ -34,17 +36,6 @@ export type Comparison = {
   trackedCount: number;
   newReports: string[];
   missingReports: string[];
-};
-
-/** Numbers and numeric strings (with or without a unit) share the "measure" kind. */
-type Kind = "null" | "boolean" | "measure" | "string" | "array" | "object";
-
-export const kindOf = (value: Json): Kind => {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  if (asMeasure(value) !== undefined) return "measure";
-  if (typeof value === "object") return "object";
-  return typeof value as "boolean" | "string";
 };
 
 type Context = {
@@ -83,7 +74,15 @@ const compareNumbers = (
   const status: Status =
     deltaPercent > threshold ? "regression" : deltaPercent < 0 ? "improvement" : "unchanged";
 
-  push(context, { path, kind: "number", before, after, deltaPercent, threshold, status });
+  push(context, {
+    path,
+    kind: "number",
+    before,
+    after,
+    deltaPercent,
+    threshold,
+    status,
+  });
 };
 
 const elementKey = (
@@ -135,7 +134,7 @@ const compareEntries = (
     const childPath = [...path, key];
     const afterValue = after.get(key);
 
-    if (isIgnored(context.rules, childPath)) continue;
+    if (!isReachable(context.rules, childPath)) continue;
 
     if (afterValue === undefined) {
       context.result.trackedCount += 1;
@@ -155,9 +154,14 @@ const compareEntries = (
   for (const [key, afterValue] of after) {
     const childPath = [...path, key];
 
-    if (before.has(key) || isIgnored(context.rules, childPath)) continue;
+    if (before.has(key) || !isReachable(context.rules, childPath)) continue;
 
-    push(context, { path: childPath, kind: "added", after: afterValue, status: "improvement" });
+    push(context, {
+      path: childPath,
+      kind: "added",
+      after: afterValue,
+      status: "improvement",
+    });
   }
 
   return ok(undefined);
@@ -171,13 +175,23 @@ const compareSets = (context: Context, path: string[], before: Json[], after: Js
     context.result.trackedCount += 1;
 
     if (!afterKeys.has(key)) {
-      push(context, { path, kind: "missing", before: value, status: "regression" });
+      push(context, {
+        path,
+        kind: "missing",
+        before: value,
+        status: "regression",
+      });
     }
   }
 
   for (const [key, value] of afterKeys) {
     if (!beforeKeys.has(key)) {
-      push(context, { path, kind: "added", after: value, status: "improvement" });
+      push(context, {
+        path,
+        kind: "added",
+        after: value,
+        status: "improvement",
+      });
     }
   }
 };
@@ -210,7 +224,7 @@ const compareValue = (
   before: Json,
   after: Json,
 ): Result<void, string> => {
-  if (isIgnored(context.rules, path)) return ok(undefined);
+  if (!isReachable(context.rules, path)) return ok(undefined);
 
   const beforeKind = kindOf(before);
   const afterKind = kindOf(after);
@@ -223,12 +237,20 @@ const compareValue = (
 
   switch (beforeKind) {
     case "measure": {
+      if (!isTracked(context.rules, path)) return ok(undefined);
+
       const beforeBase = toBase(asMeasure(before)!);
       const afterBase = toBase(asMeasure(after)!);
 
       if (beforeBase.family !== afterBase.family) {
         context.result.trackedCount += 1;
-        push(context, { path, kind: "type", before, after, status: "regression" });
+        push(context, {
+          path,
+          kind: "type",
+          before,
+          after,
+          status: "regression",
+        });
         return ok(undefined);
       }
 
@@ -250,10 +272,18 @@ const compareValue = (
     }
 
     default: {
+      if (!isTracked(context.rules, path)) return ok(undefined);
+
       context.result.trackedCount += 1;
 
       if (before !== after) {
-        push(context, { path, kind: "value", before, after, status: "regression" });
+        push(context, {
+          path,
+          kind: "value",
+          before,
+          after,
+          status: "regression",
+        });
       }
 
       return ok(undefined);
@@ -267,15 +297,29 @@ const compare = (
   currentReports: Record<string, Json>,
   baselineReports: Record<string, Json>,
 ): Result<Comparison, string> => {
-  const result: Comparison = { changes: [], trackedCount: 0, newReports: [], missingReports: [] };
+  const result: Comparison = {
+    changes: [],
+    trackedCount: 0,
+    newReports: [],
+    missingReports: [],
+  };
 
   for (const [reportId, baseline] of Object.entries(baselineReports)) {
-    const context: Context = { reportId, rules: resolveRules(config, reportId), result };
+    const context: Context = {
+      reportId,
+      rules: resolveRules(config, reportId),
+      result,
+    };
 
     if (!Object.prototype.hasOwnProperty.call(currentReports, reportId)) {
       if (config.strict) {
         result.trackedCount += 1;
-        push(context, { path: [], kind: "missing", before: baseline, status: "regression" });
+        push(context, {
+          path: [],
+          kind: "missing",
+          before: baseline,
+          status: "regression",
+        });
       } else {
         result.missingReports.push(reportId);
       }

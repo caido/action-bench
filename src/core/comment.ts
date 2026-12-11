@@ -5,7 +5,8 @@ import {
   canonical,
   type Config,
   formatPath,
-  isIgnored,
+  isReachable,
+  isTracked,
   isObject,
   type Json,
   lookup,
@@ -106,11 +107,11 @@ const differences = (comparison: Comparison): string[] => {
   ]);
 };
 
-/** Lists every numeric or measure leaf of a document, naming array elements by their configured key. */
+/** Lists every tracked numeric or measure leaf of a document, naming array elements by their configured key. */
 const numericLeaves = (value: Json, path: string[], rules: Rules): [string[], Json][] => {
-  if (isIgnored(rules, path)) return [];
+  if (!isReachable(rules, path)) return [];
 
-  if (asMeasure(value) !== undefined) return [[path, value]];
+  if (asMeasure(value) !== undefined) return isTracked(rules, path) ? [[path, value]] : [];
 
   if (Array.isArray(value)) {
     const key = lookup(rules.arrayKeys, path);

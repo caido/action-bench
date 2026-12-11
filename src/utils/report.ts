@@ -20,9 +20,6 @@ export type MergedReport = {
   reports: Record<string, Json>;
 };
 
-/** A baseline written by an older, incompatible version of the action. */
-export type LegacyBaseline = { legacy: true; type: string };
-
 const reports = (collected: CollectedReport[]): Result<MergedReport, string> => {
   if (collected.length === 0) return err("No JSON reports were collected");
 
@@ -31,10 +28,19 @@ const reports = (collected: CollectedReport[]): Result<MergedReport, string> => 
 
   for (const { id, document } of ordered) {
     if (Object.prototype.hasOwnProperty.call(merged, id)) return err(`Duplicate report id: ${id}`);
-    merged[id] = document;
+    Object.defineProperty(merged, id, {
+      value: document,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
 
-  return ok({ type: "action_bench_merged", schema_version: 2, reports: merged });
+  return ok({
+    type: "action_bench_merged",
+    schema_version: 2,
+    reports: merged,
+  });
 };
 
 const collected = (content: string): Result<CollectedReport, string> =>
@@ -43,20 +49,13 @@ const collected = (content: string): Result<CollectedReport, string> =>
     return result.success ? ok(result.data as CollectedReport) : err(result.error.message);
   });
 
-const fromText = (content: string): Result<MergedReport | LegacyBaseline, string> =>
-  ParserUtils.json(content, "baseline").andThen(
-    (value): Result<MergedReport | LegacyBaseline, string> => {
-      const result = MergedReportSchema.safeParse(value);
-      if (result.success) return ok(result.data as MergedReport);
+const fromText = (content: string): Result<MergedReport, string> =>
+  ParserUtils.json(content, "baseline").andThen((value): Result<MergedReport, string> => {
+    const result = MergedReportSchema.safeParse(value);
+    if (result.success) return ok(result.data as MergedReport);
 
-      const type =
-        typeof value === "object" && value !== null && "type" in value ? value.type : undefined;
-      if (typeof type === "string" && type !== "action_bench_merged")
-        return ok({ legacy: true, type });
-
-      return err(result.error.message);
-    },
-  );
+    return err(result.error.message);
+  });
 
 export const MergeUtils = {
   reports,

@@ -207,12 +207,11 @@ describe("reports", () => {
 });
 
 describe("storage", () => {
-  it("treats a Hotpath v1 baseline as legacy", () => {
+  it("rejects a baseline in another format", () => {
     const result = MergeUtils.fromText(
       JSON.stringify({ type: "hotpath_merged_report", schema_version: 1, reports: [] }),
     );
-    assert.ok(result.isOk());
-    assert.ok("legacy" in result.value);
+    assert.ok(result.isErr());
   });
 
   it("round-trips a merged report", () => {
@@ -235,18 +234,51 @@ describe("storage", () => {
     assert.ok(merged.isErr());
   });
 
-  it("derives the report id from the file name or a configured path", () => {
-    const fromName = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
-    assert.ok(fromName.isOk());
-    assert.equal(fromName.value.id, "memory");
+  it("derives the report id from the file name", () => {
+    const report = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
+    assert.ok(report.isOk());
+    assert.equal(report.value.id, "memory");
+  });
+});
 
-    const fromPath = ParserUtils.jsonReport(
-      '{"meta":{"name":"sum/memory"}}',
-      "/tmp/x.json",
-      "meta.name",
-    );
-    assert.ok(fromPath.isOk());
-    assert.equal(fromPath.value.id, "sum/memory");
+describe("include", () => {
+  const yaml = [
+    "defaults:",
+    '  include: ["functions_*.data.*.avg"]',
+    '  ignore: ["functions_*.data.hotpath::*"]',
+    "  arrayKeys:",
+    "    functions_timing.data: name",
+  ].join("\n");
+
+  const report = (avg: string, calls: number, runId: number, extra: Json[] = []): Json => ({
+    meta: { ci: { run_id: runId } },
+    functions_timing: {
+      time_elapsed: `${calls} s`,
+      data: [
+        { name: "bench::migrate", calls, avg, location: { line: calls } },
+        { name: "hotpath::inner", calls, avg },
+        ...extra,
+      ],
+    },
+    sql: { data: [{ count: calls, avg }] },
+  });
+
+  it("only compares the included paths", () => {
+    const result = run(report("1 ms", 5, 1), report("2 ms", 6, 2), yaml);
+    assert.deepEqual(summary(result), [
+      "functions_timing.data.bench::migrate.avg:number:regression",
+    ]);
+    assert.equal(result.trackedCount, 1);
+  });
+
+  it("reports elements that may contain included paths", () => {
+    const extra = [{ name: "bench::new", avg: "1 ms" }];
+    assert.deepEqual(summary(run(report("1 ms", 5, 1), report("1 ms", 5, 1, extra), yaml)), [
+      "functions_timing.data.bench::new:added:improvement",
+    ]);
+    assert.deepEqual(summary(run(report("1 ms", 5, 1, extra), report("1 ms", 5, 1), yaml)), [
+      "functions_timing.data.bench::new:missing:regression",
+    ]);
   });
 });
 

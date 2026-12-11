@@ -37,7 +37,10 @@ const current = {
 
 it("renders the comparison comment", () => {
   const comparison = CompareUtils.compare(config, current, baseline)._unsafeUnwrap();
-  const body = renderBody(config, current, { comparison, includeMetrics: true });
+  const body = renderBody(config, current, {
+    comparison,
+    includeMetrics: true,
+  });
 
   assert.equal(
     body,
