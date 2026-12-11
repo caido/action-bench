@@ -1,7 +1,14 @@
 import { Context } from "@actions/github/lib/context";
 import { err, ok, Result, ResultAsync } from "neverthrow";
 import { UseR2Client } from "../r2";
-import { type Config, isInGroup, type MergedReport, MergeUtils, toErrorMessage } from "../utils";
+import {
+  type Config,
+  isInGroup,
+  Json,
+  type MergedReport,
+  MergeUtils,
+  toErrorMessage,
+} from "../utils";
 import { updatePullRequestComment } from "./comment";
 import { CompareUtils } from "./compare";
 
@@ -13,7 +20,9 @@ export const finalizeRun = async (
 ): Promise<Result<string, string>> => {
   const temporaryKeys = await client.listTemporaryObject();
   if (temporaryKeys.length === 0)
-    return err(`No reports were collected for this run (${client.temporaryPrefix})`);
+    return err(
+      `No reports were collected for this run (${client.temporaryPrefix})`,
+    );
 
   const reportResults = await Promise.all(
     temporaryKeys.map((key) =>
@@ -27,7 +36,9 @@ export const finalizeRun = async (
 
   if (firstError?.isErr()) return err(firstError.error);
 
-  const collected = reportResults.flatMap((result) => (result.isOk() ? [result.value] : []));
+  const collected = reportResults.flatMap((result) =>
+    result.isOk() ? [result.value] : [],
+  );
 
   const merged = MergeUtils.reports(collected);
 
@@ -41,31 +52,30 @@ export const finalizeRun = async (
   );
 
   if (config.strict && missingReportGroups.length > 0) {
-    return err(`Missing configured report(s): ${missingReportGroups.join(", ")}`);
+    return err(
+      `Missing configured report(s): ${missingReportGroups.join(", ")}`,
+    );
   }
 
   const eventName = context.eventName;
 
-  if (eventName === "push") return onPush(client, context, config, temporaryKeys, merged.value);
+  if (eventName === "push")
+    return onPush(client, context, config, temporaryKeys, merged.value);
 
-  if (eventName !== "pull_request") return onOtherEvent(client, eventName, temporaryKeys);
-
-  const skip = async (reason: string): Promise<Result<string, string>> => {
-    if (config.commentMetrics) {
-      const comment = await updatePullRequestComment(token, config, currentReports, {
-        includeMetrics: true,
-        summary: `${reason}; comparison skipped.`,
-      });
-      if (comment.isErr()) return err(comment.error);
-    }
-
-    await client.deleteTemporaryObjects(temporaryKeys);
-    return ok(`${reason}; comparison skipped`);
-  };
+  if (eventName !== "pull_request")
+    return onOtherEvent(client, eventName, temporaryKeys);
 
   const baseline = await client.latestBaseline();
 
-  if (baseline === undefined) return skip(`No baseline exists for ${config.referenceBranch}`);
+  if (baseline === undefined)
+    return skip(
+      `No baseline exists for ${config.referenceBranch}`,
+      client,
+      token,
+      config,
+      currentReports,
+      temporaryKeys,
+    );
 
   const baselineContent = await client.readObject(baseline.key);
   if (baselineContent.isErr()) return err(baselineContent.error);
@@ -73,22 +83,25 @@ export const finalizeRun = async (
   const baselineMerged = MergeUtils.fromText(baselineContent.value);
   if (baselineMerged.isErr()) return err(baselineMerged.error);
 
-  if ("legacy" in baselineMerged.value) {
-    return skip(
-      `The latest ${config.referenceBranch} baseline uses an unsupported format (${baselineMerged.value.type}); it will be replaced on the next push`,
-    );
-  }
-
-  const comparison = CompareUtils.compare(config, currentReports, baselineMerged.value.reports);
+  const comparison = CompareUtils.compare(
+    config,
+    currentReports,
+    baselineMerged.value.reports,
+  );
 
   if (comparison.isErr()) return err(comparison.error);
 
   const hasRegressionDetected = CompareUtils.hasRegression(comparison.value);
 
-  const comment = await updatePullRequestComment(token, config, currentReports, {
-    comparison: comparison.value,
-    includeMetrics: config.commentMetrics,
-  });
+  const comment = await updatePullRequestComment(
+    token,
+    config,
+    currentReports,
+    {
+      comparison: comparison.value,
+      includeMetrics: config.commentMetrics,
+    },
+  );
   if (comment.isErr()) return err(comment.error);
 
   await client.deleteTemporaryObjects(temporaryKeys);
@@ -98,6 +111,31 @@ export const finalizeRun = async (
   }
 
   return ok("Every field matches or improves on the baseline");
+};
+
+const skip = async (
+  reason: string,
+  client: UseR2Client,
+  token: string,
+  config: Config,
+  currentReports: Record<string, Json>,
+  temporaryKeys: string[],
+) => {
+  if (config.commentMetrics) {
+    const comment = await updatePullRequestComment(
+      token,
+      config,
+      currentReports,
+      {
+        includeMetrics: true,
+        summary: `${reason}; comparison skipped.`,
+      },
+    );
+    if (comment.isErr()) return err(comment.error);
+  }
+
+  await client.deleteTemporaryObjects(temporaryKeys);
+  return ok(`${reason}; comparison skipped`);
 };
 
 const onPush = async (
@@ -119,7 +157,11 @@ const onPush = async (
   return ok(`Published baseline ${client.baselineKey}`);
 };
 
-const onOtherEvent = async (client: UseR2Client, eventName: string, temporaryKeys: string[]) => {
+const onOtherEvent = async (
+  client: UseR2Client,
+  eventName: string,
+  temporaryKeys: string[],
+) => {
   await client.deleteTemporaryObjects(temporaryKeys);
   return ok(`Ignoring event ${eventName}`);
 };

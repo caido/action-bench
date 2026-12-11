@@ -207,12 +207,11 @@ describe("reports", () => {
 });
 
 describe("storage", () => {
-  it("treats a Hotpath v1 baseline as legacy", () => {
+  it("rejects a baseline in another format", () => {
     const result = MergeUtils.fromText(
       JSON.stringify({ type: "hotpath_merged_report", schema_version: 1, reports: [] }),
     );
-    assert.ok(result.isOk());
-    assert.ok("legacy" in result.value);
+    assert.ok(result.isErr());
   });
 
   it("round-trips a merged report", () => {
@@ -235,18 +234,10 @@ describe("storage", () => {
     assert.ok(merged.isErr());
   });
 
-  it("derives the report id from the file name or a configured path", () => {
-    const fromName = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
-    assert.ok(fromName.isOk());
-    assert.equal(fromName.value.id, "memory");
-
-    const fromPath = ParserUtils.jsonReport(
-      '{"meta":{"name":"sum/memory"}}',
-      "/tmp/x.json",
-      "meta.name",
-    );
-    assert.ok(fromPath.isOk());
-    assert.equal(fromPath.value.id, "sum/memory");
+  it("derives the report id from the file name", () => {
+    const report = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
+    assert.ok(report.isOk());
+    assert.equal(report.value.id, "memory");
   });
 });
 

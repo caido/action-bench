@@ -2,7 +2,14 @@ export type Measure = { value: number; unit: string };
 
 type BaseMeasure = { family: string; value: number };
 
-const TIME_FACTORS: Record<string, number> = { ns: 1e-6, µs: 1e-3, us: 1e-3, ms: 1, s: 1000 };
+const TIME_FACTORS: Record<string, number> = {
+  ns: 1e-6,
+  µs: 1e-3,
+  μs: 1e-3,
+  us: 1e-3,
+  ms: 1,
+  s: 1000,
+};
 
 const BYTE_FACTORS: Record<string, number> = {
   b: 1,
@@ -14,7 +21,12 @@ const BYTE_FACTORS: Record<string, number> = {
   gib: 1_073_741_824,
 };
 
-const MEASURE_PATTERN = /^([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)?$/;
+const NUMBER_PATTERN = String.raw`[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?`;
+const UNIT_PATTERN = String.raw`[A-Za-zµμ%][A-Za-zµμ%/]*`;
+
+const MEASURE_PATTERN = new RegExp(
+  `^(${NUMBER_PATTERN})\\s*(${UNIT_PATTERN})?$`,
+);
 
 /**
  * Parses strings such as "1.2 ms", "1444 b", "3 KiB" or a plain number such as "118536380.80"
@@ -24,7 +36,7 @@ export const parseMeasure = (input: string): Measure | undefined => {
   const match = input.trim().match(MEASURE_PATTERN);
   if (!match) return undefined;
 
-  return { value: Number(match[1]), unit: (match[2] ?? "").replace("μ", "µ") };
+  return { value: Number(match[1]), unit: match[2] ?? "" };
 };
 
 /** Reads a JSON number or a numeric string as a measure; returns undefined for anything else. */
@@ -39,10 +51,12 @@ export const toBase = (measure: Measure): BaseMeasure => {
   if (measure.unit === "") return { family: "number", value: measure.value };
 
   const timeFactor = TIME_FACTORS[measure.unit];
-  if (timeFactor !== undefined) return { family: "time", value: measure.value * timeFactor };
+  if (timeFactor !== undefined)
+    return { family: "time", value: measure.value * timeFactor };
 
   const byteFactor = BYTE_FACTORS[measure.unit.toLowerCase()];
-  if (byteFactor !== undefined) return { family: "bytes", value: measure.value * byteFactor };
+  if (byteFactor !== undefined)
+    return { family: "bytes", value: measure.value * byteFactor };
 
   return { family: `unit:${measure.unit}`, value: measure.value };
 };

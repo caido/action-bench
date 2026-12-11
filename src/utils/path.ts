@@ -6,7 +6,8 @@ export type Rules = {
   ignore: string[][];
 };
 
-export const splitPath = (path: string): string[] => path.split(".").filter(Boolean);
+export const splitPath = (path: string): string[] =>
+  path.split(".").filter(Boolean);
 
 export const formatPath = (segments: string[]): string => segments.join(".");
 
@@ -19,7 +20,7 @@ const matchSegment = (pattern: string, segment: string): boolean => {
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
 
-  return new RegExp(`^${source}$`).test(segment);
+  return new RegExp(`^${source}$`, "s").test(segment);
 };
 
 /**
@@ -44,7 +45,8 @@ export const matchPath = (pattern: string[], segments: string[]): boolean => {
   return matchPath(rest, segments.slice(1));
 };
 
-export const normalizeGroup = (group: string): string => group.replace(/\/+$/, "");
+export const normalizeGroup = (group: string): string =>
+  group.replace(/\/+$/, "");
 
 /** `sum/memory` matches report ids `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. */
 export const isInGroup = (reportId: string, group: string): boolean => {
@@ -58,29 +60,30 @@ export const resolveRules = (config: Config, reportId: string): Rules => {
     config.defaults,
     ...Object.entries(config.reports)
       .filter(([group]) => isInGroup(reportId, group))
-      .sort(([left], [right]) => normalizeGroup(left).length - normalizeGroup(right).length)
+      .sort(
+        ([left], [right]) =>
+          normalizeGroup(left).length - normalizeGroup(right).length,
+      )
       .map(([, ruleSet]) => ruleSet),
   ];
 
   return {
     thresholds: ruleSets.flatMap((ruleSet) =>
-      Object.entries(ruleSet.thresholds).map(([path, value]): [string[], number] => [
-        splitPath(path),
-        value,
-      ]),
+      Object.entries(ruleSet.thresholds).map(
+        ([path, value]): [string[], number] => [splitPath(path), value],
+      ),
     ),
     arrayKeys: ruleSets.flatMap((ruleSet) =>
-      Object.entries(ruleSet.arrayKeys).map(([path, key]): [string[], string] => [
-        splitPath(path),
-        key,
-      ]),
+      Object.entries(ruleSet.arrayKeys).map(
+        ([path, key]): [string[], string] => [splitPath(path), key],
+      ),
     ),
     ignore: ruleSets.flatMap((ruleSet) => ruleSet.ignore.map(splitPath)),
   };
 };
 
 /** Returns the value of the last pattern that matches the path. */
-export const lookup = <T>(entries: [string[], T][], segments: string[]): T | undefined => {
+export const lookup = <T>(entries: [string[], T][], segments: string[]) => {
   let found: T | undefined;
 
   for (const [pattern, value] of entries) {
@@ -90,5 +93,5 @@ export const lookup = <T>(entries: [string[], T][], segments: string[]): T | und
   return found;
 };
 
-export const isIgnored = (rules: Rules, segments: string[]): boolean =>
+export const isIgnored = (rules: Rules, segments: string[]) =>
   rules.ignore.some((pattern) => matchPath(pattern, segments));

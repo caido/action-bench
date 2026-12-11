@@ -5,7 +5,6 @@ import { type Config, ParserUtils } from "../utils";
 
 export const collectReports = async (
   client: UseR2Client,
-  config: Config,
   reportPaths: string[],
 ): Promise<Result<string, string>> => {
   if (reportPaths.length === 0) {
@@ -16,12 +15,15 @@ export const collectReports = async (
 
   for (const reportPath of reportPaths) {
     const contents = await readFile(reportPath, "utf8");
-    const result = ParserUtils.jsonReport(contents, reportPath, config.reportId);
+    const result = ParserUtils.jsonReport(contents, reportPath);
 
     if (result.isErr()) return err(result.error);
 
     const { id } = result.value;
-    const key = await client.uploadTemporaryReport(id, JSON.stringify(result.value));
+    const key = await client.uploadTemporaryReport(
+      id,
+      JSON.stringify(result.value),
+    );
 
     messages.push(`Collected JSON report ${id} at ${key}`);
   }

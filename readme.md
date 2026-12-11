@@ -16,15 +16,15 @@ A GitHub Action that collects one or more JSON reports, compares them field by f
 
 The baseline is the source of truth: every field it contains is looked up in the current report.
 
-| Type                  | Rule                                                                                                                                                                                                                                                                                                                    |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Number                | Higher than the threshold is a regression, lower is an improvement, equal (or higher within the threshold) is fine. A purely numeric string (`"118536380.80"`, `"1e3"`) is a number too, so `10` and `"10"` are equal.                                                                                                  |
-| Measure               | A string made of a number and a unit (`"1.2 ms"`, `"1444 b"`, `"3 KiB"`) is compared like a number. Time (`ns`, `µs`, `us`, `ms`, `s`) and byte (`B`, `KB`, `KiB`, `MB`, `MiB`, `GB`, `GiB`, any case) units are converted, so `"1.2 ms"` → `"900 µs"` is an improvement. Other units are compared only when identical. |
-| String, boolean, null | Any difference is a regression.                                                                                                                                                                                                                                                                                         |
-| Type change           | Always a regression (including `"3 ms"` → `"3 B"` and `"3"` → `"3 ms"`).                                                                                                                                                                                                                                                |
-| Object                | A key missing from the current report is a regression; a new key is an improvement; common keys are compared recursively.                                                                                                                                                                                               |
-| Array                 | With an `arrayKeys` entry, elements are matched by that key and compared recursively: a missing element is a regression, a new one an improvement. Without one, the array is compared as a set of values.                                                                                                               |
-| Report                | A baseline report missing from the run is a regression when `strict` is `true`; a new report is listed without a comparison.                                                                                                                                                                                            |
+| Type                  | Rule                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Number                | Higher than the threshold is a regression, lower is an improvement, equal (or higher within the threshold) is fine. A purely numeric string (`"118536380.80"`, `"1e3"`) is a number too, so `10` and `"10"` are equal.                                                                                                        |
+| Measure               | A string made of a number and a unit (`"1.2 ms"`, `"1444 b"`, `"3 KiB"`) is compared like a number. Time (`ns`, `µs`, `μs`, `us`, `ms`, `s`) and byte (`B`, `KB`, `KiB`, `MB`, `MiB`, `GB`, `GiB`, any case) units are converted, so `"1.2 ms"` → `"900 µs"` is an improvement. Other units are compared only when identical. |
+| String, boolean, null | Any difference is a regression.                                                                                                                                                                                                                                                                                               |
+| Type change           | Always a regression (including `"3 ms"` → `"3 B"` and `"3"` → `"3 ms"`).                                                                                                                                                                                                                                                      |
+| Object                | A key missing from the current report is a regression; a new key is an improvement; common keys are compared recursively.                                                                                                                                                                                                     |
+| Array                 | With an `arrayKeys` entry, elements are matched by that key and compared recursively: a missing element is a regression, a new one an improvement. Without one, the array is compared as a set of values.                                                                                                                     |
+| Report                | A baseline report missing from the run is a regression when `strict` is `true`; a new report is listed without a comparison.                                                                                                                                                                                                  |
 
 Any regression fails the action.
 
@@ -37,7 +37,6 @@ referenceBranch: main
 strict: true
 retention: 5
 commentMetrics: true
-reportId: meta.criterion.benchmark
 
 defaults:
   thresholds:
@@ -62,13 +61,13 @@ reports:
 - `defaults.arrayKeys`: for each array path, the key used to match elements between the baseline and the current report. Elements without that key, or with a duplicate value, fail the comparison.
 - `defaults.ignore`: paths that are never compared.
 - `reports`: each key is a report-id prefix: `sum/memory` matches reports `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Its `thresholds`, `arrayKeys` and `ignore` are applied after `defaults`, from the broadest prefix to the most specific.
-- `reportId`: path of the report id inside each JSON report. When omitted, the file name without its extension is used. Report ids must be unique within a run.
+- Each report id is its file name without the extension (`memory.json` → `memory`). Report ids must be unique within a run.
 - `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
 - `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
 - `strict`: When `true` (default), finalization fails if a prefix listed under `reports` was not collected, and a baseline report missing from the run is a regression. Set it to `false` to allow partial runs.
 - `commentMetrics`: When `true` (default), the PR comment lists every number and measure of the collected reports. It is also posted when no baseline is available. Set it to `false` to disable it.
 
-Baselines published by the previous Hotpath-only version cannot be compared: the comparison is skipped until the next push to `referenceBranch` publishes a new baseline.
+Baselines published by the previous Hotpath-only version are not supported: finalization fails on a pull request until a push to `referenceBranch` publishes a new baseline.
 
 ## Usage
 
