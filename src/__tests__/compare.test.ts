@@ -4,7 +4,7 @@ import { CompareUtils, type Comparison } from "../core/compare";
 import { type Config, type Json, MergeUtils, ParserUtils } from "../utils";
 
 const makeConfig = (yaml = ""): Config => {
-  const config = ParserUtils.config(`referenceBranch: main\n${yaml}`);
+  const config = ParserUtils.config(`name: bench\nreferenceBranch: main\n${yaml}`);
   if (config.isErr()) throw new Error(config.error);
   return config.value;
 };
@@ -234,10 +234,29 @@ describe("storage", () => {
     assert.ok(merged.isErr());
   });
 
-  it("derives the report id from the file name", () => {
-    const report = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
-    assert.ok(report.isOk());
-    assert.equal(report.value.id, "memory");
+  it("derives the report id from the file name or a configured path", () => {
+    const fromName = ParserUtils.jsonReport('{"a":1}', "/tmp/run/memory.json");
+    assert.ok(fromName.isOk());
+    assert.equal(fromName.value.id, "memory");
+
+    const fromPath = ParserUtils.jsonReport(
+      '{"meta":{"criterion":{"benchmark":"migration/project"}}}',
+      "/tmp/x.json",
+      "meta.criterion.benchmark",
+    );
+    assert.ok(fromPath.isOk());
+    assert.equal(fromPath.value.id, "migration/project");
+
+    const missing = ParserUtils.jsonReport('{"a":1}', "/tmp/x.json", "meta.criterion.benchmark");
+    assert.ok(missing.isErr());
+  });
+});
+
+describe("config", () => {
+  it("requires a name usable in storage keys and comment markers", () => {
+    assert.ok(ParserUtils.config("referenceBranch: main\n").isErr());
+    assert.ok(ParserUtils.config("name: proxy bench\nreferenceBranch: main\n").isErr());
+    assert.ok(ParserUtils.config("name: proxy-bench\nreferenceBranch: main\n").isOk());
   });
 });
 
