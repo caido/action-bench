@@ -106,11 +106,16 @@ const differences = (comparison: Comparison): string[] => {
   ]);
 };
 
-/** Lists every numeric or measure leaf of a document, naming array elements by their configured key. */
-const numericLeaves = (value: Json, path: string[], rules: Rules): [string[], Json][] => {
+/**
+ * Lists the numeric or measure leaves of a document that match a configured threshold,
+ * naming array elements by their configured key.
+ */
+const thresholdLeaves = (value: Json, path: string[], rules: Rules): [string[], Json][] => {
   if (isIgnored(rules, path)) return [];
 
-  if (asMeasure(value) !== undefined) return [[path, value]];
+  if (asMeasure(value) !== undefined) {
+    return lookup(rules.thresholds, path) === undefined ? [] : [[path, value]];
+  }
 
   if (Array.isArray(value)) {
     const key = lookup(rules.arrayKeys, path);
@@ -118,13 +123,13 @@ const numericLeaves = (value: Json, path: string[], rules: Rules): [string[], Js
     return value.flatMap((element, index) => {
       const id = key !== undefined && isObject(element) ? element[key] : undefined;
       const segment = typeof id === "string" || typeof id === "number" ? String(id) : String(index);
-      return numericLeaves(element, [...path, segment], rules);
+      return thresholdLeaves(element, [...path, segment], rules);
     });
   }
 
   if (isObject(value)) {
     return Object.entries(value).flatMap(([key, child]) =>
-      numericLeaves(child, [...path, key], rules),
+      thresholdLeaves(child, [...path, key], rules),
     );
   }
 
@@ -133,13 +138,13 @@ const numericLeaves = (value: Json, path: string[], rules: Rules): [string[], Js
 
 const collectedValues = (config: Config, reports: Record<string, Json>): string => {
   const rows = Object.entries(reports).flatMap(([reportId, document]) =>
-    numericLeaves(document, [], resolveRules(config, reportId)).map(
+    thresholdLeaves(document, [], resolveRules(config, reportId)).map(
       ([path, value]) =>
         `| \`${escapeCell(`${reportId} :: ${formatPath(path)}`)}\` | ${formatValue(value)} |`,
     ),
   );
 
-  if (rows.length === 0) return "_No numeric values were reported._";
+  if (rows.length === 0) return "_No reported value matches a threshold._";
 
   const limited =
     rows.length > MAX_ROWS

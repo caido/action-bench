@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { err, ok, Result } from "neverthrow";
 import { type UseR2Client } from "../r2";
-import { type Config, ParserUtils } from "../utils";
+import { ParserUtils } from "../utils";
 
 export const collectReports = async (
   client: UseR2Client,
@@ -20,10 +20,7 @@ export const collectReports = async (
     if (result.isErr()) return err(result.error);
 
     const { id } = result.value;
-    const key = await client.uploadTemporaryReport(
-      id,
-      JSON.stringify(result.value),
-    );
+    const key = await client.uploadTemporaryReport(id, JSON.stringify(result.value));
 
     messages.push(`Collected JSON report ${id} at ${key}`);
   }

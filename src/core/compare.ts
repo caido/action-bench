@@ -71,11 +71,7 @@ const compareNumbers = (
 
   const threshold = lookup(context.rules.thresholds, path) ?? 0;
   const status: Status =
-    deltaPercent > threshold
-      ? "regression"
-      : deltaPercent < 0
-        ? "improvement"
-        : "unchanged";
+    deltaPercent > threshold ? "regression" : deltaPercent < 0 ? "improvement" : "unchanged";
 
   push(context, {
     path,
@@ -97,9 +93,7 @@ const elementKey = (
   const value = isObject(element) ? element[key] : undefined;
 
   if (typeof value !== "string" && typeof value !== "number") {
-    return err(
-      `Array element in ${side} at "${formatPath(path)}" has no "${key}" key`,
-    );
+    return err(`Array element in ${side} at "${formatPath(path)}" has no "${key}" key`);
   }
 
   return ok(String(value));
@@ -172,12 +166,7 @@ const compareEntries = (
   return ok(undefined);
 };
 
-const compareSets = (
-  context: Context,
-  path: string[],
-  before: Json[],
-  after: Json[],
-) => {
+const compareSets = (context: Context, path: string[], before: Json[], after: Json[]) => {
   const beforeKeys = new Map(before.map((value) => [canonical(value), value]));
   const afterKeys = new Map(after.map((value) => [canonical(value), value]));
 
@@ -262,14 +251,7 @@ const compareValue = (
         return ok(undefined);
       }
 
-      compareNumbers(
-        context,
-        path,
-        before,
-        after,
-        beforeBase.value,
-        afterBase.value,
-      );
+      compareNumbers(context, path, before, after, beforeBase.value, afterBase.value);
       return ok(undefined);
     }
 
@@ -339,12 +321,7 @@ const compare = (
       continue;
     }
 
-    const compared = compareValue(
-      context,
-      [],
-      baseline,
-      currentReports[reportId],
-    );
+    const compared = compareValue(context, [], baseline, currentReports[reportId]);
     if (compared.isErr()) return err(`${reportId}: ${compared.error}`);
   }
 

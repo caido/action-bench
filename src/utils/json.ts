@@ -1,7 +1,6 @@
 import { asMeasure } from "./measure";
 
-export type Json =
-  null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Numbers and numeric strings (with or without a unit) share the "measure" kind. */
 type Kind = "null" | "boolean" | "measure" | "string" | "array" | "object";

@@ -24,9 +24,7 @@ const BYTE_FACTORS: Record<string, number> = {
 const NUMBER_PATTERN = String.raw`[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?`;
 const UNIT_PATTERN = String.raw`[A-Za-zµμ%][A-Za-zµμ%/]*`;
 
-const MEASURE_PATTERN = new RegExp(
-  `^(${NUMBER_PATTERN})\\s*(${UNIT_PATTERN})?$`,
-);
+const MEASURE_PATTERN = new RegExp(`^(${NUMBER_PATTERN})\\s*(${UNIT_PATTERN})?$`);
 
 /**
  * Parses strings such as "1.2 ms", "1444 b", "3 KiB" or a plain number such as "118536380.80"
@@ -51,12 +49,10 @@ export const toBase = (measure: Measure): BaseMeasure => {
   if (measure.unit === "") return { family: "number", value: measure.value };
 
   const timeFactor = TIME_FACTORS[measure.unit];
-  if (timeFactor !== undefined)
-    return { family: "time", value: measure.value * timeFactor };
+  if (timeFactor !== undefined) return { family: "time", value: measure.value * timeFactor };
 
   const byteFactor = BYTE_FACTORS[measure.unit.toLowerCase()];
-  if (byteFactor !== undefined)
-    return { family: "bytes", value: measure.value * byteFactor };
+  if (byteFactor !== undefined) return { family: "bytes", value: measure.value * byteFactor };
 
   return { family: `unit:${measure.unit}`, value: measure.value };
 };

@@ -2,7 +2,7 @@ import { basename, extname } from "node:path";
 import { err, ok, Result } from "neverthrow";
 import { z } from "zod";
 import { parse } from "yaml";
-import { isObject, type Json } from "./json";
+import { type Json } from "./json";
 
 const RuleSetSchema = z.object({
   thresholds: z.record(z.string().min(1), z.number().min(0)).default({}),
@@ -37,17 +37,12 @@ const safeParseJson = (content: string, source: string): Result<Json, string> =>
   try {
     return ok(JSON.parse(content) as Json);
   } catch (error) {
-    return err(
-      `Invalid JSON in ${source}: ${error instanceof Error ? error.message : error}`,
-    );
+    return err(`Invalid JSON in ${source}: ${error instanceof Error ? error.message : error}`);
   }
 };
 
 /** Parses one JSON report; its id is the file name without extension. */
-const jsonReport = (
-  content: string,
-  filePath: string,
-): Result<CollectedReport, string> => {
+const jsonReport = (content: string, filePath: string): Result<CollectedReport, string> => {
   const document = safeParseJson(content, filePath);
   if (document.isErr()) return err(document.error);
 

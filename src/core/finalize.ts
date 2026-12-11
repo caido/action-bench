@@ -20,9 +20,7 @@ export const finalizeRun = async (
 ): Promise<Result<string, string>> => {
   const temporaryKeys = await client.listTemporaryObject();
   if (temporaryKeys.length === 0)
-    return err(
-      `No reports were collected for this run (${client.temporaryPrefix})`,
-    );
+    return err(`No reports were collected for this run (${client.temporaryPrefix})`);
 
   const reportResults = await Promise.all(
     temporaryKeys.map((key) =>
@@ -36,9 +34,7 @@ export const finalizeRun = async (
 
   if (firstError?.isErr()) return err(firstError.error);
 
-  const collected = reportResults.flatMap((result) =>
-    result.isOk() ? [result.value] : [],
-  );
+  const collected = reportResults.flatMap((result) => (result.isOk() ? [result.value] : []));
 
   const merged = MergeUtils.reports(collected);
 
@@ -52,18 +48,14 @@ export const finalizeRun = async (
   );
 
   if (config.strict && missingReportGroups.length > 0) {
-    return err(
-      `Missing configured report(s): ${missingReportGroups.join(", ")}`,
-    );
+    return err(`Missing configured report(s): ${missingReportGroups.join(", ")}`);
   }
 
   const eventName = context.eventName;
 
-  if (eventName === "push")
-    return onPush(client, context, config, temporaryKeys, merged.value);
+  if (eventName === "push") return onPush(client, context, config, temporaryKeys, merged.value);
 
-  if (eventName !== "pull_request")
-    return onOtherEvent(client, eventName, temporaryKeys);
+  if (eventName !== "pull_request") return onOtherEvent(client, eventName, temporaryKeys);
 
   const baseline = await client.latestBaseline();
 
@@ -83,25 +75,16 @@ export const finalizeRun = async (
   const baselineMerged = MergeUtils.fromText(baselineContent.value);
   if (baselineMerged.isErr()) return err(baselineMerged.error);
 
-  const comparison = CompareUtils.compare(
-    config,
-    currentReports,
-    baselineMerged.value.reports,
-  );
+  const comparison = CompareUtils.compare(config, currentReports, baselineMerged.value.reports);
 
   if (comparison.isErr()) return err(comparison.error);
 
   const hasRegressionDetected = CompareUtils.hasRegression(comparison.value);
 
-  const comment = await updatePullRequestComment(
-    token,
-    config,
-    currentReports,
-    {
-      comparison: comparison.value,
-      includeMetrics: config.commentMetrics,
-    },
-  );
+  const comment = await updatePullRequestComment(token, config, currentReports, {
+    comparison: comparison.value,
+    includeMetrics: config.commentMetrics,
+  });
   if (comment.isErr()) return err(comment.error);
 
   await client.deleteTemporaryObjects(temporaryKeys);
@@ -122,15 +105,10 @@ const skip = async (
   temporaryKeys: string[],
 ) => {
   if (config.commentMetrics) {
-    const comment = await updatePullRequestComment(
-      token,
-      config,
-      currentReports,
-      {
-        includeMetrics: true,
-        summary: `${reason}; comparison skipped.`,
-      },
-    );
+    const comment = await updatePullRequestComment(token, config, currentReports, {
+      includeMetrics: true,
+      summary: `${reason}; comparison skipped.`,
+    });
     if (comment.isErr()) return err(comment.error);
   }
 
@@ -157,11 +135,7 @@ const onPush = async (
   return ok(`Published baseline ${client.baselineKey}`);
 };
 
-const onOtherEvent = async (
-  client: UseR2Client,
-  eventName: string,
-  temporaryKeys: string[],
-) => {
+const onOtherEvent = async (client: UseR2Client, eventName: string, temporaryKeys: string[]) => {
   await client.deleteTemporaryObjects(temporaryKeys);
   return ok(`Ignoring event ${eventName}`);
 };

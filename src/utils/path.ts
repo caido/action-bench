@@ -6,8 +6,7 @@ export type Rules = {
   ignore: string[][];
 };
 
-export const splitPath = (path: string): string[] =>
-  path.split(".").filter(Boolean);
+export const splitPath = (path: string): string[] => path.split(".").filter(Boolean);
 
 export const formatPath = (segments: string[]): string => segments.join(".");
 
@@ -45,8 +44,7 @@ export const matchPath = (pattern: string[], segments: string[]): boolean => {
   return matchPath(rest, segments.slice(1));
 };
 
-export const normalizeGroup = (group: string): string =>
-  group.replace(/\/+$/, "");
+export const normalizeGroup = (group: string): string => group.replace(/\/+$/, "");
 
 /** `sum/memory` matches report ids `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. */
 export const isInGroup = (reportId: string, group: string): boolean => {
@@ -60,23 +58,22 @@ export const resolveRules = (config: Config, reportId: string): Rules => {
     config.defaults,
     ...Object.entries(config.reports)
       .filter(([group]) => isInGroup(reportId, group))
-      .sort(
-        ([left], [right]) =>
-          normalizeGroup(left).length - normalizeGroup(right).length,
-      )
+      .sort(([left], [right]) => normalizeGroup(left).length - normalizeGroup(right).length)
       .map(([, ruleSet]) => ruleSet),
   ];
 
   return {
     thresholds: ruleSets.flatMap((ruleSet) =>
-      Object.entries(ruleSet.thresholds).map(
-        ([path, value]): [string[], number] => [splitPath(path), value],
-      ),
+      Object.entries(ruleSet.thresholds).map(([path, value]): [string[], number] => [
+        splitPath(path),
+        value,
+      ]),
     ),
     arrayKeys: ruleSets.flatMap((ruleSet) =>
-      Object.entries(ruleSet.arrayKeys).map(
-        ([path, key]): [string[], string] => [splitPath(path), key],
-      ),
+      Object.entries(ruleSet.arrayKeys).map(([path, key]): [string[], string] => [
+        splitPath(path),
+        key,
+      ]),
     ),
     ignore: ruleSets.flatMap((ruleSet) => ruleSet.ignore.map(splitPath)),
   };
