@@ -15,7 +15,7 @@ import {
 } from "../utils";
 import { type Change, type Comparison, hasRegression } from "./compare";
 
-const markerOf = (config: Config): string => `<!-- action-bench-report:${config.name} -->`;
+const MARKER = "<!-- action-bench-report -->";
 
 const MAX_ROWS = 300;
 
@@ -187,8 +187,8 @@ export const renderBody = (
   const regression = comparison !== undefined && hasRegression(comparison);
 
   return [
-    markerOf(config),
-    `## ${regression ? "❌" : "✅"} ${config.name}`,
+    MARKER,
+    `## ${regression ? "❌" : "✅"} action-bench`,
     comparison ? summaryOf(comparison) : (options.summary ?? "Values collected."),
     ...(options.includeMetrics
       ? ["### Collected values", collectedValues(config, currentReports)]
@@ -226,7 +226,7 @@ export const updatePullRequestComment = async (
     per_page: 100,
   });
 
-  const existing = comments.find((comment) => comment.body?.includes(markerOf(config)));
+  const existing = comments.find((comment) => comment.body?.includes(MARKER));
 
   if (existing) {
     await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
@@ -234,5 +234,5 @@ export const updatePullRequestComment = async (
     await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
   }
 
-  return ok(`Updated ${config.name} pull request comment`);
+  return ok("Updated action-bench pull request comment");
 };

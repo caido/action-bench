@@ -35,7 +35,6 @@ const run = async (): Promise<RunResult> => {
     repo,
     runId,
     attempt,
-    name: config.value.name,
     branch: config.value.referenceBranch,
     sha: github.context.sha,
   });
@@ -52,7 +51,7 @@ const run = async (): Promise<RunResult> => {
         .map((path) => path.trim())
         .filter(Boolean);
 
-      result = await collectReports(client.value, config.value, reportPaths);
+      result = await collectReports(client.value, reportPaths);
 
       break;
     }

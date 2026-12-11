@@ -23,7 +23,6 @@ type R2Options = {
   repo: string;
   runId: string;
   attempt: string;
-  name: string;
   branch: string;
   sha: string;
 };
@@ -97,40 +96,28 @@ export const useR2Client = async (options: R2Options): Promise<Result<UseR2Clien
 };
 
 const createR2Methods = (client: S3Client, options: R2Options) => {
-  const { bucket, owner, repo, runId, attempt, name, branch, sha } = options;
+  const { bucket, owner, repo, runId, attempt, branch, sha } = options;
 
-  const temporaryPrefix = `action-bench/tmp/${owner}/${repo}/${name}/${runId}/${attempt}/`;
+  const temporaryPrefix = `action-bench/tmp/${owner}/${repo}/${runId}/${attempt}/`;
 
-  const baselinePrefix = `action-bench/${owner}/${repo}/${name}/${encodeURIComponent(branch)}/`;
+  const baselinePrefix = `action-bench/${owner}/${repo}/${encodeURIComponent(branch)}/`;
 
   const baselineKey = `${baselinePrefix}${sha}/merged.json`;
 
-  const uploadTemporaryReport = async (
-    reportId: string,
-    contents: string,
-  ): Promise<Result<string, string>> => {
+  const uploadTemporaryReport = async (reportId: string, contents: string) => {
     const key = `${temporaryPrefix}${encodeURIComponent(reportId)}.json`;
 
-    try {
-      await client.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          Body: contents,
-          ContentType: "application/json",
-          IfNoneMatch: "*",
-        }),
-      );
-    } catch (error) {
-      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 412) {
-        return err(
-          `Report id "${reportId}" was already collected in this run; every report needs a unique id (see reportId)`,
-        );
-      }
-      throw error;
-    }
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: contents,
+        ContentType: "application/json",
+        IfNoneMatch: "*",
+      }),
+    );
 
-    return ok(key);
+    return key;
   };
 
   const listTemporaryObject = async () => {
