@@ -11,14 +11,14 @@ exports.collectReports = void 0;
 const promises_1 = __nccwpck_require__(1455);
 const neverthrow_1 = __nccwpck_require__(734);
 const utils_1 = __nccwpck_require__(4577);
-const collectReports = async (client, config, reportPaths) => {
+const collectReports = async (client, reportPaths) => {
     if (reportPaths.length === 0) {
         return (0, neverthrow_1.err)("At least one report path is required");
     }
     const messages = [];
     for (const reportPath of reportPaths) {
         const contents = await (0, promises_1.readFile)(reportPath, "utf8");
-        const result = utils_1.ParserUtils.jsonReport(contents, reportPath, config.reportId);
+        const result = utils_1.ParserUtils.jsonReport(contents, reportPath);
         if (result.isErr())
             return (0, neverthrow_1.err)(result.error);
         const { id } = result.value;
@@ -147,12 +147,12 @@ const differences = (comparison) => {
         "",
     ]);
 };
-/** Lists every numeric or measure leaf of a document, naming array elements by their configured key. */
+/** Lists every tracked numeric or measure leaf of a document, naming array elements by their configured key. */
 const numericLeaves = (value, path, rules) => {
-    if ((0, utils_1.isIgnored)(rules, path))
+    if (!(0, utils_1.isReachable)(rules, path))
         return [];
     if ((0, utils_1.asMeasure)(value) !== undefined)
-        return [[path, value]];
+        return (0, utils_1.isTracked)(rules, path) ? [[path, value]] : [];
     if (Array.isArray(value)) {
         const key = (0, utils_1.lookup)(rules.arrayKeys, path);
         return value.flatMap((element, index) => {
@@ -248,21 +248,9 @@ exports.updatePullRequestComment = updatePullRequestComment;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.CompareUtils = exports.hasRegression = exports.kindOf = void 0;
+exports.CompareUtils = exports.hasRegression = void 0;
 const neverthrow_1 = __nccwpck_require__(734);
 const utils_1 = __nccwpck_require__(4577);
-const kindOf = (value) => {
-    if (value === null)
-        return "null";
-    if (Array.isArray(value))
-        return "array";
-    if ((0, utils_1.asMeasure)(value) !== undefined)
-        return "measure";
-    if (typeof value === "object")
-        return "object";
-    return typeof value;
-};
-exports.kindOf = kindOf;
 const push = (context, change) => {
     context.result.changes.push({ reportId: context.reportId, ...change });
 };
@@ -280,7 +268,15 @@ const compareNumbers = (context, path, before, after, beforeValue, afterValue) =
         return;
     const threshold = (0, utils_1.lookup)(context.rules.thresholds, path) ?? 0;
     const status = deltaPercent > threshold ? "regression" : deltaPercent < 0 ? "improvement" : "unchanged";
-    push(context, { path, kind: "number", before, after, deltaPercent, threshold, status });
+    push(context, {
+        path,
+        kind: "number",
+        before,
+        after,
+        deltaPercent,
+        threshold,
+        status,
+    });
 };
 const elementKey = (element, key, path, side) => {
     const value = (0, utils_1.isObject)(element) ? element[key] : undefined;
@@ -306,7 +302,7 @@ const compareEntries = (context, path, before, after) => {
     for (const [key, beforeValue] of before) {
         const childPath = [...path, key];
         const afterValue = after.get(key);
-        if ((0, utils_1.isIgnored)(context.rules, childPath))
+        if (!(0, utils_1.isReachable)(context.rules, childPath))
             continue;
         if (afterValue === undefined) {
             context.result.trackedCount += 1;
@@ -324,9 +320,14 @@ const compareEntries = (context, path, before, after) => {
     }
     for (const [key, afterValue] of after) {
         const childPath = [...path, key];
-        if (before.has(key) || (0, utils_1.isIgnored)(context.rules, childPath))
+        if (before.has(key) || !(0, utils_1.isReachable)(context.rules, childPath))
             continue;
-        push(context, { path: childPath, kind: "added", after: afterValue, status: "improvement" });
+        push(context, {
+            path: childPath,
+            kind: "added",
+            after: afterValue,
+            status: "improvement",
+        });
     }
     return (0, neverthrow_1.ok)(undefined);
 };
@@ -336,12 +337,22 @@ const compareSets = (context, path, before, after) => {
     for (const [key, value] of beforeKeys) {
         context.result.trackedCount += 1;
         if (!afterKeys.has(key)) {
-            push(context, { path, kind: "missing", before: value, status: "regression" });
+            push(context, {
+                path,
+                kind: "missing",
+                before: value,
+                status: "regression",
+            });
         }
     }
     for (const [key, value] of afterKeys) {
         if (!beforeKeys.has(key)) {
-            push(context, { path, kind: "added", after: value, status: "improvement" });
+            push(context, {
+                path,
+                kind: "added",
+                after: value,
+                status: "improvement",
+            });
         }
     }
 };
@@ -360,10 +371,10 @@ const compareArrays = (context, path, before, after) => {
     return compareEntries(context, path, beforeIndex.value, afterIndex.value);
 };
 const compareValue = (context, path, before, after) => {
-    if ((0, utils_1.isIgnored)(context.rules, path))
+    if (!(0, utils_1.isReachable)(context.rules, path))
         return (0, neverthrow_1.ok)(undefined);
-    const beforeKind = (0, exports.kindOf)(before);
-    const afterKind = (0, exports.kindOf)(after);
+    const beforeKind = (0, utils_1.kindOf)(before);
+    const afterKind = (0, utils_1.kindOf)(after);
     if (beforeKind !== afterKind) {
         context.result.trackedCount += 1;
         push(context, { path, kind: "type", before, after, status: "regression" });
@@ -371,11 +382,19 @@ const compareValue = (context, path, before, after) => {
     }
     switch (beforeKind) {
         case "measure": {
+            if (!(0, utils_1.isTracked)(context.rules, path))
+                return (0, neverthrow_1.ok)(undefined);
             const beforeBase = (0, utils_1.toBase)((0, utils_1.asMeasure)(before));
             const afterBase = (0, utils_1.toBase)((0, utils_1.asMeasure)(after));
             if (beforeBase.family !== afterBase.family) {
                 context.result.trackedCount += 1;
-                push(context, { path, kind: "type", before, after, status: "regression" });
+                push(context, {
+                    path,
+                    kind: "type",
+                    before,
+                    after,
+                    status: "regression",
+                });
                 return (0, neverthrow_1.ok)(undefined);
             }
             compareNumbers(context, path, before, after, beforeBase.value, afterBase.value);
@@ -388,9 +407,17 @@ const compareValue = (context, path, before, after) => {
             return compareEntries(context, path, new Map(Object.entries(before)), new Map(Object.entries(after)));
         }
         default: {
+            if (!(0, utils_1.isTracked)(context.rules, path))
+                return (0, neverthrow_1.ok)(undefined);
             context.result.trackedCount += 1;
             if (before !== after) {
-                push(context, { path, kind: "value", before, after, status: "regression" });
+                push(context, {
+                    path,
+                    kind: "value",
+                    before,
+                    after,
+                    status: "regression",
+                });
             }
             return (0, neverthrow_1.ok)(undefined);
         }
@@ -398,13 +425,27 @@ const compareValue = (context, path, before, after) => {
 };
 /** Compares every report of the baseline, which is the source of truth, with the current reports. */
 const compare = (config, currentReports, baselineReports) => {
-    const result = { changes: [], trackedCount: 0, newReports: [], missingReports: [] };
+    const result = {
+        changes: [],
+        trackedCount: 0,
+        newReports: [],
+        missingReports: [],
+    };
     for (const [reportId, baseline] of Object.entries(baselineReports)) {
-        const context = { reportId, rules: (0, utils_1.resolveRules)(config, reportId), result };
+        const context = {
+            reportId,
+            rules: (0, utils_1.resolveRules)(config, reportId),
+            result,
+        };
         if (!Object.prototype.hasOwnProperty.call(currentReports, reportId)) {
             if (config.strict) {
                 result.trackedCount += 1;
-                push(context, { path: [], kind: "missing", before: baseline, status: "regression" });
+                push(context, {
+                    path: [],
+                    kind: "missing",
+                    before: baseline,
+                    status: "regression",
+                });
             }
             else {
                 result.missingReports.push(reportId);
@@ -468,30 +509,15 @@ const finalizeRun = async (client, context, token, config) => {
         return onPush(client, context, config, temporaryKeys, merged.value);
     if (eventName !== "pull_request")
         return onOtherEvent(client, eventName, temporaryKeys);
-    const skip = async (reason) => {
-        if (config.commentMetrics) {
-            const comment = await (0, comment_1.updatePullRequestComment)(token, config, currentReports, {
-                includeMetrics: true,
-                summary: `${reason}; comparison skipped.`,
-            });
-            if (comment.isErr())
-                return (0, neverthrow_1.err)(comment.error);
-        }
-        await client.deleteTemporaryObjects(temporaryKeys);
-        return (0, neverthrow_1.ok)(`${reason}; comparison skipped`);
-    };
     const baseline = await client.latestBaseline();
     if (baseline === undefined)
-        return skip(`No baseline exists for ${config.referenceBranch}`);
+        return skip(`No baseline exists for ${config.referenceBranch}`, client, token, config, currentReports, temporaryKeys);
     const baselineContent = await client.readObject(baseline.key);
     if (baselineContent.isErr())
         return (0, neverthrow_1.err)(baselineContent.error);
     const baselineMerged = utils_1.MergeUtils.fromText(baselineContent.value);
     if (baselineMerged.isErr())
         return (0, neverthrow_1.err)(baselineMerged.error);
-    if ("legacy" in baselineMerged.value) {
-        return skip(`The latest ${config.referenceBranch} baseline uses an unsupported format (${baselineMerged.value.type}); it will be replaced on the next push`);
-    }
     const comparison = compare_1.CompareUtils.compare(config, currentReports, baselineMerged.value.reports);
     if (comparison.isErr())
         return (0, neverthrow_1.err)(comparison.error);
@@ -509,6 +535,18 @@ const finalizeRun = async (client, context, token, config) => {
     return (0, neverthrow_1.ok)("Every field matches or improves on the baseline");
 };
 exports.finalizeRun = finalizeRun;
+const skip = async (reason, client, token, config, currentReports, temporaryKeys) => {
+    if (config.commentMetrics) {
+        const comment = await (0, comment_1.updatePullRequestComment)(token, config, currentReports, {
+            includeMetrics: true,
+            summary: `${reason}; comparison skipped.`,
+        });
+        if (comment.isErr())
+            return (0, neverthrow_1.err)(comment.error);
+    }
+    await client.deleteTemporaryObjects(temporaryKeys);
+    return (0, neverthrow_1.ok)(`${reason}; comparison skipped`);
+};
 const onPush = async (client, context, config, temporaryKeys, merged) => {
     const branch = context.ref.replace(/^refs\/heads\//, "");
     await client.deleteTemporaryObjects(temporaryKeys);
@@ -662,7 +700,7 @@ const run = async () => {
                 .split(/\r?\n/)
                 .map((path) => path.trim())
                 .filter(Boolean);
-            result = await (0, core_1.collectReports)(client.value, config.value, reportPaths);
+            result = await (0, core_1.collectReports)(client.value, reportPaths);
             break;
         }
         case core_1.Mode.FINALIZE: {
@@ -879,14 +917,29 @@ exports.safeRequireEnv = safeRequireEnv;
 /***/ }),
 
 /***/ 7827:
-/***/ ((__unused_webpack_module, exports) => {
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.canonical = exports.isObject = void 0;
+exports.canonical = exports.kindOf = exports.isObject = void 0;
+const measure_1 = __nccwpck_require__(5329);
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 exports.isObject = isObject;
+const kindOf = (value) => {
+    if (value === null)
+        return "null";
+    if (Array.isArray(value))
+        return "array";
+    if ((0, measure_1.asMeasure)(value) !== undefined)
+        return "measure";
+    if (typeof value === "object")
+        return "object";
+    if (typeof value === "boolean")
+        return "boolean";
+    return "string";
+};
+exports.kindOf = kindOf;
 /** Serializes a JSON value with sorted object keys, so equal values give equal strings. */
 const canonical = (value) => {
     if (Array.isArray(value))
@@ -911,7 +964,14 @@ exports.canonical = canonical;
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.toBase = exports.asMeasure = exports.parseMeasure = void 0;
-const TIME_FACTORS = { ns: 1e-6, µs: 1e-3, us: 1e-3, ms: 1, s: 1000 };
+const TIME_FACTORS = {
+    ns: 1e-6,
+    µs: 1e-3,
+    μs: 1e-3,
+    us: 1e-3,
+    ms: 1,
+    s: 1000,
+};
 const BYTE_FACTORS = {
     b: 1,
     kb: 1_000,
@@ -921,7 +981,9 @@ const BYTE_FACTORS = {
     gb: 1_000_000_000,
     gib: 1_073_741_824,
 };
-const MEASURE_PATTERN = /^([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*([A-Za-zµμ%][A-Za-zµμ%/]*)?$/;
+const NUMBER_PATTERN = String.raw `[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?`;
+const UNIT_PATTERN = String.raw `[A-Za-zµμ%][A-Za-zµμ%/]*`;
+const MEASURE_PATTERN = new RegExp(`^(${NUMBER_PATTERN})\\s*(${UNIT_PATTERN})?$`);
 /**
  * Parses strings such as "1.2 ms", "1444 b", "3 KiB" or a plain number such as "118536380.80"
  * (whose unit is empty); returns undefined for anything else.
@@ -930,7 +992,7 @@ const parseMeasure = (input) => {
     const match = input.trim().match(MEASURE_PATTERN);
     if (!match)
         return undefined;
-    return { value: Number(match[1]), unit: (match[2] ?? "").replace("μ", "µ") };
+    return { value: Number(match[1]), unit: match[2] ?? "" };
 };
 exports.parseMeasure = parseMeasure;
 /** Reads a JSON number or a numeric string as a measure; returns undefined for anything else. */
@@ -970,11 +1032,10 @@ const node_path_1 = __nccwpck_require__(6760);
 const neverthrow_1 = __nccwpck_require__(734);
 const zod_1 = __nccwpck_require__(959);
 const yaml_1 = __nccwpck_require__(8985);
-const json_1 = __nccwpck_require__(7827);
-const path_1 = __nccwpck_require__(7058);
 const RuleSetSchema = zod_1.z.object({
     thresholds: zod_1.z.record(zod_1.z.string().min(1), zod_1.z.number().min(0)).default({}),
     arrayKeys: zod_1.z.record(zod_1.z.string().min(1), zod_1.z.string().min(1)).default({}),
+    include: zod_1.z.array(zod_1.z.string().min(1)).default([]),
     ignore: zod_1.z.array(zod_1.z.string().min(1)).default([]),
 });
 const ConfigSchema = zod_1.z.object({
@@ -982,7 +1043,6 @@ const ConfigSchema = zod_1.z.object({
     commentMetrics: zod_1.z.boolean().default(true),
     referenceBranch: zod_1.z.string().min(1),
     retention: zod_1.z.number().int().min(1).default(5),
-    reportId: zod_1.z.string().min(1).optional(),
     defaults: RuleSetSchema.prefault({}),
     reports: zod_1.z.record(zod_1.z.string().min(1), RuleSetSchema.prefault({})).default({}),
 });
@@ -993,7 +1053,7 @@ const config = (content) => {
         return (0, neverthrow_1.err)(result.error.message);
     return (0, neverthrow_1.ok)(result.data);
 };
-const parseJson = (content, source) => {
+const safeParseJson = (content, source) => {
     try {
         return (0, neverthrow_1.ok)(JSON.parse(content));
     }
@@ -1001,35 +1061,19 @@ const parseJson = (content, source) => {
         return (0, neverthrow_1.err)(`Invalid JSON in ${source}: ${error instanceof Error ? error.message : error}`);
     }
 };
-const valueAt = (document, segments) => {
-    let current = document;
-    for (const segment of segments) {
-        if (current === undefined || !(0, json_1.isObject)(current))
-            return undefined;
-        current = current[segment];
-    }
-    return current;
-};
-/** Parses one JSON report; its id comes from `reportIdPath` when set, otherwise from the file name. */
-const jsonReport = (content, filePath, reportIdPath) => {
-    const document = parseJson(content, filePath);
+/** Parses one JSON report; its id is the file name without extension. */
+const jsonReport = (content, filePath) => {
+    const document = safeParseJson(content, filePath);
     if (document.isErr())
         return (0, neverthrow_1.err)(document.error);
-    if (reportIdPath === undefined) {
-        const id = (0, node_path_1.basename)(filePath, (0, node_path_1.extname)(filePath));
-        return id
-            ? (0, neverthrow_1.ok)({ id, document: document.value })
-            : (0, neverthrow_1.err)(`Cannot derive a report id from ${filePath}`);
-    }
-    const id = valueAt(document.value, (0, path_1.splitPath)(reportIdPath));
-    if (typeof id !== "string" && typeof id !== "number") {
-        return (0, neverthrow_1.err)(`Report id at "${reportIdPath}" is missing or not a string in ${filePath}`);
-    }
-    return (0, neverthrow_1.ok)({ id: String(id), document: document.value });
+    const id = (0, node_path_1.basename)(filePath, (0, node_path_1.extname)(filePath));
+    return id
+        ? (0, neverthrow_1.ok)({ id, document: document.value })
+        : (0, neverthrow_1.err)(`Cannot derive a report id from ${filePath}`);
 };
 exports.ParserUtils = {
     config,
-    json: parseJson,
+    json: safeParseJson,
     jsonReport,
 };
 
@@ -1042,7 +1086,7 @@ exports.ParserUtils = {
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.isIgnored = exports.lookup = exports.resolveRules = exports.isInGroup = exports.normalizeGroup = exports.matchPath = exports.formatPath = exports.splitPath = void 0;
+exports.isReachable = exports.isTracked = exports.lookup = exports.resolveRules = exports.isInGroup = exports.normalizeGroup = exports.matchPath = exports.formatPath = exports.splitPath = void 0;
 const splitPath = (path) => path.split(".").filter(Boolean);
 exports.splitPath = splitPath;
 const formatPath = (segments) => segments.join(".");
@@ -1056,7 +1100,7 @@ const matchSegment = (pattern, segment) => {
         .split("*")
         .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
         .join(".*");
-    return new RegExp(`^${source}$`).test(segment);
+    return new RegExp(`^${source}$`, "s").test(segment);
 };
 /**
  * Matches path segments against a pattern: `*` matches one segment, `**` any number of segments,
@@ -1080,6 +1124,19 @@ const matchPath = (pattern, segments) => {
     return (0, exports.matchPath)(rest, segments.slice(1));
 };
 exports.matchPath = matchPath;
+/** Tells whether the path can still be extended into a path that matches the pattern. */
+const matchPrefix = (pattern, segments) => {
+    if (segments.length === 0)
+        return true;
+    if (pattern.length === 0)
+        return false;
+    const [head, ...rest] = pattern;
+    if (head === "**")
+        return true;
+    if (!matchSegment(head, segments[0]))
+        return false;
+    return matchPrefix(rest, segments.slice(1));
+};
 const normalizeGroup = (group) => group.replace(/\/+$/, "");
 exports.normalizeGroup = normalizeGroup;
 /** `sum/memory` matches report ids `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. */
@@ -1106,6 +1163,7 @@ const resolveRules = (config, reportId) => {
             (0, exports.splitPath)(path),
             key,
         ])),
+        include: ruleSets.flatMap((ruleSet) => ruleSet.include.map(exports.splitPath)),
         ignore: ruleSets.flatMap((ruleSet) => ruleSet.ignore.map(exports.splitPath)),
     };
 };
@@ -1121,7 +1179,14 @@ const lookup = (entries, segments) => {
 };
 exports.lookup = lookup;
 const isIgnored = (rules, segments) => rules.ignore.some((pattern) => (0, exports.matchPath)(pattern, segments));
-exports.isIgnored = isIgnored;
+/** A value is tracked when it is not ignored and, if `include` is set, matches one of its patterns. */
+const isTracked = (rules, segments) => !isIgnored(rules, segments) &&
+    (rules.include.length === 0 || rules.include.some((pattern) => (0, exports.matchPath)(pattern, segments)));
+exports.isTracked = isTracked;
+/** A path is reachable when it is not ignored and may still lead to a path matched by `include`. */
+const isReachable = (rules, segments) => !isIgnored(rules, segments) &&
+    (rules.include.length === 0 || rules.include.some((pattern) => matchPrefix(pattern, segments)));
+exports.isReachable = isReachable;
 
 
 /***/ }),
@@ -1156,9 +1221,18 @@ const reports = (collected) => {
     for (const { id, document } of ordered) {
         if (Object.prototype.hasOwnProperty.call(merged, id))
             return (0, neverthrow_1.err)(`Duplicate report id: ${id}`);
-        merged[id] = document;
+        Object.defineProperty(merged, id, {
+            value: document,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        });
     }
-    return (0, neverthrow_1.ok)({ type: "action_bench_merged", schema_version: 2, reports: merged });
+    return (0, neverthrow_1.ok)({
+        type: "action_bench_merged",
+        schema_version: 2,
+        reports: merged,
+    });
 };
 const collected = (content) => parse_1.ParserUtils.json(content, "collected report").andThen((value) => {
     const result = CollectedReportSchema.safeParse(value);
@@ -1168,9 +1242,6 @@ const fromText = (content) => parse_1.ParserUtils.json(content, "baseline").andT
     const result = MergedReportSchema.safeParse(value);
     if (result.success)
         return (0, neverthrow_1.ok)(result.data);
-    const type = typeof value === "object" && value !== null && "type" in value ? value.type : undefined;
-    if (typeof type === "string" && type !== "action_bench_merged")
-        return (0, neverthrow_1.ok)({ legacy: true, type });
     return (0, neverthrow_1.err)(result.error.message);
 });
 exports.MergeUtils = {
