@@ -7,6 +7,7 @@ import { type Json } from "./json";
 const RuleSetSchema = z.object({
   thresholds: z.record(z.string().min(1), z.number().min(0)).default({}),
   arrayKeys: z.record(z.string().min(1), z.string().min(1)).default({}),
+  include: z.array(z.string().min(1)).default([]),
   ignore: z.array(z.string().min(1)).default([]),
 });
 

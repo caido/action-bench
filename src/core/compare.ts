@@ -4,7 +4,8 @@ import {
   canonical,
   type Config,
   formatPath,
-  isIgnored,
+  isReachable,
+  isTracked,
   isObject,
   type Json,
   type JsonObject,
@@ -133,7 +134,7 @@ const compareEntries = (
     const childPath = [...path, key];
     const afterValue = after.get(key);
 
-    if (isIgnored(context.rules, childPath)) continue;
+    if (!isReachable(context.rules, childPath)) continue;
 
     if (afterValue === undefined) {
       context.result.trackedCount += 1;
@@ -153,7 +154,7 @@ const compareEntries = (
   for (const [key, afterValue] of after) {
     const childPath = [...path, key];
 
-    if (before.has(key) || isIgnored(context.rules, childPath)) continue;
+    if (before.has(key) || !isReachable(context.rules, childPath)) continue;
 
     push(context, {
       path: childPath,
@@ -223,7 +224,7 @@ const compareValue = (
   before: Json,
   after: Json,
 ): Result<void, string> => {
-  if (isIgnored(context.rules, path)) return ok(undefined);
+  if (!isReachable(context.rules, path)) return ok(undefined);
 
   const beforeKind = kindOf(before);
   const afterKind = kindOf(after);
@@ -236,6 +237,8 @@ const compareValue = (
 
   switch (beforeKind) {
     case "measure": {
+      if (!isTracked(context.rules, path)) return ok(undefined);
+
       const beforeBase = toBase(asMeasure(before)!);
       const afterBase = toBase(asMeasure(after)!);
 
@@ -269,6 +272,8 @@ const compareValue = (
     }
 
     default: {
+      if (!isTracked(context.rules, path)) return ok(undefined);
+
       context.result.trackedCount += 1;
 
       if (before !== after) {

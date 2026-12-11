@@ -241,6 +241,47 @@ describe("storage", () => {
   });
 });
 
+describe("include", () => {
+  const yaml = [
+    "defaults:",
+    '  include: ["functions_*.data.*.avg"]',
+    '  ignore: ["functions_*.data.hotpath::*"]',
+    "  arrayKeys:",
+    "    functions_timing.data: name",
+  ].join("\n");
+
+  const report = (avg: string, calls: number, runId: number, extra: Json[] = []): Json => ({
+    meta: { ci: { run_id: runId } },
+    functions_timing: {
+      time_elapsed: `${calls} s`,
+      data: [
+        { name: "bench::migrate", calls, avg, location: { line: calls } },
+        { name: "hotpath::inner", calls, avg },
+        ...extra,
+      ],
+    },
+    sql: { data: [{ count: calls, avg }] },
+  });
+
+  it("only compares the included paths", () => {
+    const result = run(report("1 ms", 5, 1), report("2 ms", 6, 2), yaml);
+    assert.deepEqual(summary(result), [
+      "functions_timing.data.bench::migrate.avg:number:regression",
+    ]);
+    assert.equal(result.trackedCount, 1);
+  });
+
+  it("reports elements that may contain included paths", () => {
+    const extra = [{ name: "bench::new", avg: "1 ms" }];
+    assert.deepEqual(summary(run(report("1 ms", 5, 1), report("1 ms", 5, 1, extra), yaml)), [
+      "functions_timing.data.bench::new:added:improvement",
+    ]);
+    assert.deepEqual(summary(run(report("1 ms", 5, 1, extra), report("1 ms", 5, 1), yaml)), [
+      "functions_timing.data.bench::new:missing:regression",
+    ]);
+  });
+});
+
 describe("paths", () => {
   it("supports wildcards inside a segment", () => {
     const yaml = 'defaults:\n  ignore: ["functions_*.hotpath::*"]\n';

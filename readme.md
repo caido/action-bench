@@ -46,6 +46,8 @@ defaults:
   arrayKeys:
     functions_timing.data: name
     functions_alloc.data: name
+  include:
+    - "functions_*.data.*.avg"
   ignore:
     - "functions_*.data.hotpath::*"
 
@@ -59,8 +61,9 @@ reports:
 - Paths use `.` between segments. `*` matches one segment, `**` any number of segments, and `*` inside a segment matches any characters (`hotpath::*`). An array element matched through `arrayKeys` is named by its key value (`functions_timing.data.<name>.avg`).
 - `defaults.thresholds`: maximum increase, in percent, allowed for numbers and measures. The last matching pattern wins; a number with no matching pattern uses `0`.
 - `defaults.arrayKeys`: for each array path, the key used to match elements between the baseline and the current report. Elements without that key, or with a duplicate value, fail the comparison.
-- `defaults.ignore`: paths that are never compared.
-- `reports`: each key is a report-id prefix: `sum/memory` matches reports `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Its `thresholds`, `arrayKeys` and `ignore` are applied after `defaults`, from the broadest prefix to the most specific.
+- `defaults.include`: when set, only values whose path matches one of these patterns are compared and listed in the comment. A missing or new object key, or keyed array element, is still reported when it could contain an included path. When empty (default), every value is tracked.
+- `defaults.ignore`: paths that are never compared nor listed, even when they match `include`.
+- `reports`: each key is a report-id prefix: `sum/memory` matches reports `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Its `thresholds`, `arrayKeys`, `include` and `ignore` are applied after `defaults`, from the broadest prefix to the most specific.
 - Each report id is its file name without the extension (`memory.json` → `memory`). Report ids must be unique within a run.
 - `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
 - `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
