@@ -10,7 +10,7 @@ A GitHub Action that collects one or more JSON reports, compares them field by f
 - On a pull request, the final job compares the merged report with the latest baseline for the configured reference branch. Without a baseline, nothing is compared: the comment only lists the collected values.
 - On a successful push to that branch, the final job publishes one merged baseline.
 - Temporary reports are deleted after successful finalization.
-- Baselines are stored at `action-bench/<owner>/<repo>/<branch>/<commit-sha>/merged.json`.
+- Baselines are stored at `action-bench/<owner>/<repo>/<name>/<branch>/<commit-sha>/merged.json`, where `name` comes from the config.
 
 ## Comparison rules
 
@@ -33,10 +33,12 @@ Any regression fails the action.
 Create a `benchmarks.yml` file:
 
 ```yaml
+name: proxy-bench
 referenceBranch: main
 strict: true
 retention: 5
 commentMetrics: true
+reportId: meta.criterion.benchmark
 
 defaults:
   thresholds:
@@ -64,7 +66,8 @@ reports:
 - `defaults.include`: when set, only values whose path matches one of these patterns are compared and listed in the comment. A missing or new object key, or keyed array element, is still reported when it could contain an included path. When empty (default), every value is tracked.
 - `defaults.ignore`: paths that are never compared nor listed, even when they match `include`.
 - `reports`: each key is a report-id prefix: `sum/memory` matches reports `sum/memory` and `sum/memory/...`, but not `sum/memoryx`. Its `thresholds`, `arrayKeys`, `include` and `ignore` are applied after `defaults`, from the broadest prefix to the most specific.
-- Each report id is its file name without the extension (`memory.json` → `memory`). Report ids must be unique within a run.
+- `name` (required): identifies this config, so several workflows of the same repository can each use their own config. It separates the stored baselines and gives each config its own pull request comment, titled with this name. Letters, digits, `.`, `_` and `-` only. Changing it starts over without a baseline.
+- `reportId`: path of the report id inside each JSON report (`meta.criterion.benchmark`). A report without a string or number at that path fails the collection. When omitted, the file name without its extension is used (`memory.json` → `memory`). Report ids must be unique within a run: collecting the same id twice fails.
 - `referenceBranch`: Branch used as the baseline reference. Pull requests are compared against its latest baseline, and baselines are published when changes are pushed to this branch.
 - `retention`: Number of recent baselines to keep for the reference branch. Older baselines are deleted when a new baseline is published.
 - `strict`: When `true` (default), finalization fails if a prefix listed under `reports` was not collected, and a baseline report missing from the run is a regression. Set it to `false` to allow partial runs.

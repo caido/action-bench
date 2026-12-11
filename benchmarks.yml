@@ -1,3 +1,4 @@
+name: proxy-bench
 referenceBranch: main
 strict: true
 retention: 5

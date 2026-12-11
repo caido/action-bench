@@ -2,7 +2,8 @@ import { basename, extname } from "node:path";
 import { err, ok, Result } from "neverthrow";
 import { z } from "zod";
 import { parse } from "yaml";
-import { type Json } from "./json";
+import { isObject, type Json } from "./json";
+import { splitPath } from "./path";
 
 const RuleSetSchema = z.object({
   thresholds: z.record(z.string().min(1), z.number().min(0)).default({}),
@@ -12,10 +13,14 @@ const RuleSetSchema = z.object({
 });
 
 const ConfigSchema = z.object({
+  name: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]+$/, "name may only contain letters, digits, '.', '_' and '-'"),
   strict: z.boolean().default(true),
   commentMetrics: z.boolean().default(true),
   referenceBranch: z.string().min(1),
   retention: z.number().int().min(1).default(5),
+  reportId: z.string().min(1).optional(),
   defaults: RuleSetSchema.prefault({}),
   reports: z.record(z.string().min(1), RuleSetSchema.prefault({})).default({}),
 });
@@ -42,15 +47,40 @@ const safeParseJson = (content: string, source: string): Result<Json, string> =>
   }
 };
 
-/** Parses one JSON report; its id is the file name without extension. */
-const jsonReport = (content: string, filePath: string): Result<CollectedReport, string> => {
+const valueAt = (document: Json, segments: string[]): Json | undefined => {
+  let current: Json | undefined = document;
+
+  for (const segment of segments) {
+    if (current === undefined || !isObject(current)) return undefined;
+    current = current[segment];
+  }
+
+  return current;
+};
+
+/** Parses one JSON report; its id comes from `reportIdPath` when set, otherwise from the file name. */
+const jsonReport = (
+  content: string,
+  filePath: string,
+  reportIdPath?: string,
+): Result<CollectedReport, string> => {
   const document = safeParseJson(content, filePath);
   if (document.isErr()) return err(document.error);
 
-  const id = basename(filePath, extname(filePath));
-  return id
-    ? ok({ id, document: document.value })
-    : err(`Cannot derive a report id from ${filePath}`);
+  if (reportIdPath === undefined) {
+    const id = basename(filePath, extname(filePath));
+    return id
+      ? ok({ id, document: document.value })
+      : err(`Cannot derive a report id from ${filePath}`);
+  }
+
+  const id = valueAt(document.value, splitPath(reportIdPath));
+
+  if (typeof id !== "string" && typeof id !== "number") {
+    return err(`Report id at "${reportIdPath}" is missing or not a string in ${filePath}`);
+  }
+
+  return ok({ id: String(id), document: document.value });
 };
 
 export const ParserUtils = {
