@@ -11,19 +11,21 @@ exports.collectReports = void 0;
 const promises_1 = __nccwpck_require__(1455);
 const neverthrow_1 = __nccwpck_require__(734);
 const utils_1 = __nccwpck_require__(4577);
-const collectReports = async (client, reportPaths) => {
+const collectReports = async (client, config, reportPaths) => {
     if (reportPaths.length === 0) {
         return (0, neverthrow_1.err)("At least one report path is required");
     }
     const messages = [];
     for (const reportPath of reportPaths) {
         const contents = await (0, promises_1.readFile)(reportPath, "utf8");
-        const result = utils_1.ParserUtils.jsonReport(contents, reportPath);
+        const result = utils_1.ParserUtils.jsonReport(contents, reportPath, config.reportId);
         if (result.isErr())
             return (0, neverthrow_1.err)(result.error);
         const { id } = result.value;
         const key = await client.uploadTemporaryReport(id, JSON.stringify(result.value));
-        messages.push(`Collected JSON report ${id} at ${key}`);
+        if (key.isErr())
+            return (0, neverthrow_1.err)(key.error);
+        messages.push(`Collected JSON report ${id} at ${key.value}`);
     }
     return (0, neverthrow_1.ok)(messages.join("\n"));
 };
@@ -76,7 +78,7 @@ const github = __importStar(__nccwpck_require__(4903));
 const neverthrow_1 = __nccwpck_require__(734);
 const utils_1 = __nccwpck_require__(4577);
 const compare_1 = __nccwpck_require__(6320);
-const MARKER = "<!-- action-bench-report -->";
+const markerOf = (config) => `<!-- action-bench-report:${config.name} -->`;
 const MAX_ROWS = 300;
 const MAX_VALUE_LENGTH = 60;
 const escapeCell = (value) => value.replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -196,8 +198,8 @@ const renderBody = (config, currentReports, options) => {
     const { comparison } = options;
     const regression = comparison !== undefined && (0, compare_1.hasRegression)(comparison);
     return [
-        MARKER,
-        `## ${regression ? "❌" : "✅"} action-bench`,
+        markerOf(config),
+        `## ${regression ? "❌" : "✅"} ${config.name}`,
         comparison ? summaryOf(comparison) : (options.summary ?? "Values collected."),
         ...(options.includeMetrics
             ? ["### Collected values", collectedValues(config, currentReports)]
@@ -228,14 +230,14 @@ const updatePullRequestComment = async (token, config, currentReports, options) 
         issue_number: issueNumber,
         per_page: 100,
     });
-    const existing = comments.find((comment) => comment.body?.includes(MARKER));
+    const existing = comments.find((comment) => comment.body?.includes(markerOf(config)));
     if (existing) {
         await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
     }
     else {
         await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body });
     }
-    return (0, neverthrow_1.ok)("Updated action-bench pull request comment");
+    return (0, neverthrow_1.ok)(`Updated ${config.name} pull request comment`);
 };
 exports.updatePullRequestComment = updatePullRequestComment;
 
@@ -687,6 +689,7 @@ const run = async () => {
         repo,
         runId,
         attempt,
+        name: config.value.name,
         branch: config.value.referenceBranch,
         sha: github.context.sha,
     });
@@ -700,7 +703,7 @@ const run = async () => {
                 .split(/\r?\n/)
                 .map((path) => path.trim())
                 .filter(Boolean);
-            result = await (0, core_1.collectReports)(client.value, reportPaths);
+            result = await (0, core_1.collectReports)(client.value, config.value, reportPaths);
             break;
         }
         case core_1.Mode.FINALIZE: {
@@ -792,20 +795,28 @@ const useR2Client = async (options) => {
 };
 exports.useR2Client = useR2Client;
 const createR2Methods = (client, options) => {
-    const { bucket, owner, repo, runId, attempt, branch, sha } = options;
-    const temporaryPrefix = `action-bench/tmp/${owner}/${repo}/${runId}/${attempt}/`;
-    const baselinePrefix = `action-bench/${owner}/${repo}/${encodeURIComponent(branch)}/`;
+    const { bucket, owner, repo, runId, attempt, name, branch, sha } = options;
+    const temporaryPrefix = `action-bench/tmp/${owner}/${repo}/${name}/${runId}/${attempt}/`;
+    const baselinePrefix = `action-bench/${owner}/${repo}/${name}/${encodeURIComponent(branch)}/`;
     const baselineKey = `${baselinePrefix}${sha}/merged.json`;
     const uploadTemporaryReport = async (reportId, contents) => {
         const key = `${temporaryPrefix}${encodeURIComponent(reportId)}.json`;
-        await client.send(new client_s3_1.PutObjectCommand({
-            Bucket: bucket,
-            Key: key,
-            Body: contents,
-            ContentType: "application/json",
-            IfNoneMatch: "*",
-        }));
-        return key;
+        try {
+            await client.send(new client_s3_1.PutObjectCommand({
+                Bucket: bucket,
+                Key: key,
+                Body: contents,
+                ContentType: "application/json",
+                IfNoneMatch: "*",
+            }));
+        }
+        catch (error) {
+            if (error instanceof client_s3_1.S3ServiceException && error.$metadata.httpStatusCode === 412) {
+                return (0, neverthrow_1.err)(`Report id "${reportId}" was already collected in this run; every report needs a unique id (see reportId)`);
+            }
+            throw error;
+        }
+        return (0, neverthrow_1.ok)(key);
     };
     const listTemporaryObject = async () => {
         return (await listObjects(temporaryPrefix)).map(({ key }) => key);
@@ -1032,6 +1043,8 @@ const node_path_1 = __nccwpck_require__(6760);
 const neverthrow_1 = __nccwpck_require__(734);
 const zod_1 = __nccwpck_require__(959);
 const yaml_1 = __nccwpck_require__(8985);
+const json_1 = __nccwpck_require__(7827);
+const path_1 = __nccwpck_require__(7058);
 const RuleSetSchema = zod_1.z.object({
     thresholds: zod_1.z.record(zod_1.z.string().min(1), zod_1.z.number().min(0)).default({}),
     arrayKeys: zod_1.z.record(zod_1.z.string().min(1), zod_1.z.string().min(1)).default({}),
@@ -1039,10 +1052,14 @@ const RuleSetSchema = zod_1.z.object({
     ignore: zod_1.z.array(zod_1.z.string().min(1)).default([]),
 });
 const ConfigSchema = zod_1.z.object({
+    name: zod_1.z
+        .string()
+        .regex(/^[A-Za-z0-9._-]+$/, "name may only contain letters, digits, '.', '_' and '-'"),
     strict: zod_1.z.boolean().default(true),
     commentMetrics: zod_1.z.boolean().default(true),
     referenceBranch: zod_1.z.string().min(1),
     retention: zod_1.z.number().int().min(1).default(5),
+    reportId: zod_1.z.string().min(1).optional(),
     defaults: RuleSetSchema.prefault({}),
     reports: zod_1.z.record(zod_1.z.string().min(1), RuleSetSchema.prefault({})).default({}),
 });
@@ -1061,15 +1078,31 @@ const safeParseJson = (content, source) => {
         return (0, neverthrow_1.err)(`Invalid JSON in ${source}: ${error instanceof Error ? error.message : error}`);
     }
 };
-/** Parses one JSON report; its id is the file name without extension. */
-const jsonReport = (content, filePath) => {
+const valueAt = (document, segments) => {
+    let current = document;
+    for (const segment of segments) {
+        if (current === undefined || !(0, json_1.isObject)(current))
+            return undefined;
+        current = current[segment];
+    }
+    return current;
+};
+/** Parses one JSON report; its id comes from `reportIdPath` when set, otherwise from the file name. */
+const jsonReport = (content, filePath, reportIdPath) => {
     const document = safeParseJson(content, filePath);
     if (document.isErr())
         return (0, neverthrow_1.err)(document.error);
-    const id = (0, node_path_1.basename)(filePath, (0, node_path_1.extname)(filePath));
-    return id
-        ? (0, neverthrow_1.ok)({ id, document: document.value })
-        : (0, neverthrow_1.err)(`Cannot derive a report id from ${filePath}`);
+    if (reportIdPath === undefined) {
+        const id = (0, node_path_1.basename)(filePath, (0, node_path_1.extname)(filePath));
+        return id
+            ? (0, neverthrow_1.ok)({ id, document: document.value })
+            : (0, neverthrow_1.err)(`Cannot derive a report id from ${filePath}`);
+    }
+    const id = valueAt(document.value, (0, path_1.splitPath)(reportIdPath));
+    if (typeof id !== "string" && typeof id !== "number") {
+        return (0, neverthrow_1.err)(`Report id at "${reportIdPath}" is missing or not a string in ${filePath}`);
+    }
+    return (0, neverthrow_1.ok)({ id: String(id), document: document.value });
 };
 exports.ParserUtils = {
     config,
